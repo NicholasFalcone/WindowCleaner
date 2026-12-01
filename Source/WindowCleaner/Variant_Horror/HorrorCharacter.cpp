@@ -304,6 +304,7 @@ void AHorrorCharacter::InteractWithWindow()
 	PC->SetIgnoreLookInput(true);
 	GetCharacterMovement()->StopMovementImmediately();
 	PC->SetViewTargetWithBlend(Window, 0.2f);
+	SetPlayerModelHidden(true);
 	PC->bShowMouseCursor = true;
 	FInputModeGameAndUI InputMode;
 	InputMode.SetHideCursorDuringCapture(false);
@@ -331,6 +332,13 @@ void AHorrorCharacter::InteractWithWindow()
 	}
 }
 
+void AHorrorCharacter::SetPlayerModelHidden(bool bHide)
+{
+	// Not propagated: the camera and the equipped tools are attached to these meshes
+	GetMesh()->SetHiddenInGame(bHide, false);
+	GetFirstPersonMesh()->SetHiddenInGame(bHide, false);
+}
+
 bool AHorrorCharacter::IsCleaningWindow() const
 {
 	return IsValid(ActiveWindow);
@@ -339,6 +347,10 @@ bool AHorrorCharacter::IsCleaningWindow() const
 void AHorrorCharacter::ExitWindowCleaning()
 {
 	ReleaseSelectedTool();
+	if (IsValid(ActiveWindow))
+	{
+		SetPlayerModelHidden(false);
+	}
 	if (CleaningHUD)
 	{
 		CleaningHUD->RemoveFromParent();

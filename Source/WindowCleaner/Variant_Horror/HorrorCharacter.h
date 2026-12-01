@@ -193,6 +193,7 @@ protected:
 	void SelectTool(AATool* Tool);
 	void ReleaseSelectedTool();
 	void UpdateWindowBrush();
+	void SetPlayerModelHidden(bool bHide);
 
 protected:
 

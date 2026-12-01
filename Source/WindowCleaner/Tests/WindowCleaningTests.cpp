@@ -43,6 +43,8 @@ bool FCheckWindowInteractionCommand::Update()
 		Test->TestEqual(TEXT("Mouse cursor matches cleaning mode"), Controller->bShowMouseCursor, bCleaning);
 		Test->TestEqual(TEXT("Move input matches cleaning mode"), Controller->IsMoveInputIgnored(), bCleaning);
 		Test->TestEqual(TEXT("Look input matches cleaning mode"), Controller->IsLookInputIgnored(), bCleaning);
+		Test->TestEqual(TEXT("Player body hidden while cleaning"), Character->GetMesh()->bHiddenInGame, bCleaning);
+		Test->TestEqual(TEXT("Player arms hidden while cleaning"), Character->GetFirstPersonMesh()->bHiddenInGame, bCleaning);
 		if (bCleaning)
 		{
 			Test->TestNotNull(TEXT("Window is the camera target"), Cast<AWindow>(Controller->GetViewTarget()));
