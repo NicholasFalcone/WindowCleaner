@@ -2,9 +2,9 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Variant_Horror/HorrorCharacter.h"
 #include "WindowCleaner.h"
@@ -24,25 +24,23 @@ AWindow::AWindow()
 	CleaningCamera->SetupAttachment(CleaningSurface);
 	CleaningCamera->SetFieldOfView(60.0f);
 
-	DirtCells = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("DirtCells"));
-	DirtCells->SetupAttachment(CleaningSurface);
-	DirtCells->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	DirtCells->SetCastShadow(false);
-
-	SoapCells = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SoapCells"));
-	SoapCells->SetupAttachment(CleaningSurface);
-	SoapCells->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SoapCells->SetCastShadow(false);
+	SurfaceOverlay = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SurfaceOverlay"));
+	SurfaceOverlay->SetupAttachment(CleaningSurface);
+	SurfaceOverlay->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SurfaceOverlay->SetCastShadow(false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	if (Cube.Succeeded())
 	{
 		MeshComp->SetStaticMesh(Cube.Object);
-		DirtCells->SetStaticMesh(Cube.Object);
-		SoapCells->SetStaticMesh(Cube.Object);
+	}
+	if (Plane.Succeeded())
+	{
+		SurfaceOverlay->SetStaticMesh(Plane.Object);
 	}
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Game/WindowCleaning/M_WindowState.M_WindowState"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Game/WindowCleaning/M_WindowCleaningMask.M_WindowCleaningMask"));
 	if (Material.Succeeded())
 	{
 		StateMaterial = Material.Object;
@@ -56,6 +54,10 @@ void AWindow::OnConstruction(const FTransform& Transform)
 	InteractionSurface->SetBoxExtent(FVector(1.0, FMath::Max(SurfaceWidth, 1.0f) * 0.5, FMath::Max(SurfaceHeight, 1.0f) * 0.5));
 	CleaningCamera->SetRelativeLocation(FVector(-FMath::Max(CameraDistance, 1.0f), 0.0, 0.0));
 	CleaningCamera->SetRelativeRotation(FRotator::ZeroRotator);
+	SurfaceOverlay->SetRelativeLocation(FVector(-0.75f, 0.0f, 0.0f));
+	SurfaceOverlay->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+	SurfaceOverlay->SetRelativeScale3D(FVector(FMath::Max(SurfaceHeight, 1.0f) / 100.0f,
+		FMath::Max(SurfaceWidth, 1.0f) / 100.0f, 1.0f));
 }
 
 void AWindow::BeginPlay()
@@ -66,41 +68,31 @@ void AWindow::BeginPlay()
 
 void AWindow::InitializeSurface()
 {
-	if (!StateMaterial || !DirtCells->GetStaticMesh() || !SoapCells->GetStaticMesh())
+	if (!StateMaterial || !SurfaceOverlay->GetStaticMesh())
 	{
-		UE_LOG(LogWindowCleaner, Error, TEXT("%s cannot display cleaning surface: mesh or state material is missing"), *GetName());
+		UE_LOG(LogWindowCleaner, Error, TEXT("%s cannot display cleaning surface: plane mesh or mask material is missing"), *GetName());
 		return;
 	}
 
-	UMaterialInstanceDynamic* DirtMaterial = DirtCells->CreateDynamicMaterialInstance(0, StateMaterial);
-	UMaterialInstanceDynamic* SoapMaterial = SoapCells->CreateDynamicMaterialInstance(0, StateMaterial);
-	if (!DirtMaterial || !SoapMaterial)
+	SurfaceMaterial = SurfaceOverlay->CreateDynamicMaterialInstance(0, StateMaterial);
+	SurfaceMask = UTexture2D::CreateTransient(MaskResolution, MaskResolution, PF_B8G8R8A8);
+	if (!SurfaceMaterial || !SurfaceMask)
 	{
-		UE_LOG(LogWindowCleaner, Error, TEXT("%s cannot create cleaning materials"), *GetName());
+		UE_LOG(LogWindowCleaner, Error, TEXT("%s cannot create the window cleaning mask"), *GetName());
 		return;
 	}
-	DirtMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.18f, 0.10f, 0.04f));
-	SoapMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.65f, 0.9f, 1.0f));
-
-	const float Width = FMath::Max(SurfaceWidth, 1.0f);
-	const float Height = FMath::Max(SurfaceHeight, 1.0f);
-	const float CellWidth = Width / GridSize;
-	const float CellHeight = Height / GridSize;
-	Cells.Init(ECellState::Dirty, GridSize * GridSize);
-	CellTransforms.Reserve(Cells.Num());
-	for (int32 Row = 0; Row < GridSize; ++Row)
-	{
-		for (int32 Column = 0; Column < GridSize; ++Column)
-		{
-			const FVector Position(-0.5, -Width * 0.5 + (Column + 0.5) * CellWidth, -Height * 0.5 + (Row + 0.5) * CellHeight);
-			const FTransform Visible(FRotator::ZeroRotator, Position, FVector(0.01, CellWidth / 100.0, CellHeight / 100.0));
-			FTransform Hidden = Visible;
-			Hidden.SetScale3D(FVector::ZeroVector);
-			CellTransforms.Add(Visible);
-			DirtCells->AddInstance(Visible);
-			SoapCells->AddInstance(Hidden);
-		}
-	}
+	SurfaceMask->SRGB = false;
+	SurfaceMask->NeverStream = true;
+	SurfaceMask->Filter = TF_Bilinear;
+	SurfaceMask->AddressX = TA_Clamp;
+	SurfaceMask->AddressY = TA_Clamp;
+	SurfaceMaskPixels.Init(FColor(255, 0, 0, 255), MaskResolution * MaskResolution);
+	SurfaceMask->UpdateResource();
+	SurfaceMaterial->SetTextureParameterValue(TEXT("WindowMask"), SurfaceMask);
+	SurfaceMaterial->SetVectorParameterValue(TEXT("DirtTint"), FLinearColor(0.005f, 0.065f, 0.045f));
+	SurfaceMaterial->SetVectorParameterValue(TEXT("SoapTint"), FLinearColor(0.0f, 1.0f, 0.72f));
+	Cells.Init(ECellState::Dirty, CoverageGridSize * CoverageGridSize);
+	UploadMaskRegion(FIntRect(0, 0, MaskResolution, MaskResolution));
 }
 
 float AWindow::GetCleaningProgress() const
@@ -146,49 +138,86 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 	const float Width = FMath::Max(SurfaceWidth, 1.0f);
 	const float Height = FMath::Max(SurfaceHeight, 1.0f);
 	const float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
-	const float Step = FMath::Min(Width, Height) / (GridSize * 2.0f);
-	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(Start, End) / Step));
+	const float CellWidth = Width / CoverageGridSize;
+	const float CellHeight = Height / CoverageGridSize;
+	const float Feather = FMath::Max(0.5f, FMath::Min(Width, Height) / MaskResolution * 1.25f);
+	const int32 MinCellX = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.X, End.X) - Radius + Width * 0.5f) / CellWidth), 0, CoverageGridSize - 1);
+	const int32 MaxCellX = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.X, End.X) + Radius + Width * 0.5f) / CellWidth), 0, CoverageGridSize);
+	const int32 MinCellY = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.Y, End.Y) - Radius + Height * 0.5f) / CellHeight), 0, CoverageGridSize - 1);
+	const int32 MaxCellY = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.Y, End.Y) + Radius + Height * 0.5f) / CellHeight), 0, CoverageGridSize);
 	bool bChanged = false;
-	for (int32 Sample = 0; Sample <= Steps; ++Sample)
+	for (int32 Row = MinCellY; Row < MaxCellY; ++Row)
 	{
-		const FVector2D Point = FMath::Lerp(Start, End, static_cast<double>(Sample) / Steps);
-		for (int32 Index = 0; Index < Cells.Num(); ++Index)
+		for (int32 Column = MinCellX; Column < MaxCellX; ++Column)
 		{
+			const FVector2D Point(-Width * 0.5f + (Column + 0.5f) * CellWidth,
+				-Height * 0.5f + (Row + 0.5f) * CellHeight);
+			if (FMath::PointDistToSegmentSquared(FVector(Point.X, Point.Y, 0.0f),
+				FVector(Start.X, Start.Y, 0.0f), FVector(End.X, End.Y, 0.0f)) > FMath::Square(Radius))
+			{
+				continue;
+			}
+			const int32 Index = Row * CoverageGridSize + Column;
 			const ECellState Required = bSpray ? ECellState::Dirty : ECellState::Soaped;
 			if (Cells[Index] != Required)
 			{
 				continue;
 			}
-			const FVector Center = CellTransforms[Index].GetLocation();
-			if (FVector2D::DistSquared(Point, FVector2D(Center.Y, Center.Z)) > FMath::Square(Radius))
-			{
-				continue;
-			}
-			FTransform Hidden = CellTransforms[Index];
-			Hidden.SetScale3D(FVector::ZeroVector);
 			if (bSpray)
 			{
 				Cells[Index] = ECellState::Soaped;
 				++SoapedCount;
-				DirtCells->UpdateInstanceTransform(Index, Hidden, false, false);
-				SoapCells->UpdateInstanceTransform(Index, CellTransforms[Index], false, false);
 			}
 			else
 			{
 				Cells[Index] = ECellState::Clean;
 				++CleanCount;
-				SoapCells->UpdateInstanceTransform(Index, Hidden, false, false);
 			}
 			bChanged = true;
 		}
 	}
-	if (!bChanged)
+
+	const float MaskWidth = FMath::Max(SurfaceWidth, 1.0f);
+	const float MaskHeight = FMath::Max(SurfaceHeight, 1.0f);
+	const int32 MinPixelX = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.X, End.X) - Radius + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution - 1);
+	const int32 MaxPixelX = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.X, End.X) + Radius + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution);
+	const int32 MinPixelY = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.Y, End.Y) - Radius + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution - 1);
+	const int32 MaxPixelY = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.Y, End.Y) + Radius + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution);
+	bool bMaskChanged = false;
+	for (int32 PixelY = MinPixelY; PixelY < MaxPixelY; ++PixelY)
 	{
-		return;
+		for (int32 PixelX = MinPixelX; PixelX < MaxPixelX; ++PixelX)
+		{
+			const FVector2D Point(
+				-Width * 0.5f + (PixelX + 0.5f) * Width / MaskResolution,
+				-Height * 0.5f + (PixelY + 0.5f) * Height / MaskResolution);
+			const float Distance = FMath::Sqrt(FMath::PointDistToSegmentSquared(
+				FVector(Point.X, Point.Y, 0.0f), FVector(Start.X, Start.Y, 0.0f), FVector(End.X, End.Y, 0.0f)));
+			const float Coverage = 1.0f - FMath::SmoothStep(Radius - Feather, Radius + Feather, Distance);
+			if (Coverage <= 0.0f)
+			{
+				continue;
+			}
+			FColor& Pixel = SurfaceMaskPixels[PixelY * MaskResolution + PixelX];
+			const uint8 PreviousDirt = Pixel.R;
+			const uint8 PreviousSoap = Pixel.G;
+			if (bSpray)
+			{
+				Pixel.R = static_cast<uint8>(FMath::RoundToInt(Pixel.R * (1.0f - Coverage)));
+				Pixel.G = static_cast<uint8>(FMath::RoundToInt(Pixel.G + (255 - Pixel.G) * Coverage));
+			}
+			else
+			{
+				Pixel.G = static_cast<uint8>(FMath::RoundToInt(Pixel.G * (1.0f - Coverage)));
+			}
+			bMaskChanged |= Pixel.R != PreviousDirt || Pixel.G != PreviousSoap;
+		}
+	}
+	if (bMaskChanged)
+	{
+		UploadMaskRegion(FIntRect(MinPixelX, MinPixelY, MaxPixelX, MaxPixelY));
 	}
 
-	DirtCells->MarkRenderStateDirty();
-	SoapCells->MarkRenderStateDirty();
 	if (SoapedCount == Cells.Num() && CleaningPhase == EWindowCleaningPhase::Soaping)
 	{
 		CleaningPhase = EWindowCleaningPhase::Wiping;
@@ -197,11 +226,42 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 	{
 		CleaningPhase = EWindowCleaningPhase::Complete;
 	}
-	OnCleaningProgress.Broadcast(CleaningPhase, GetCleaningProgress());
-	if (CleaningPhase == EWindowCleaningPhase::Complete)
+	if (bChanged)
 	{
-		OnCleaningComplete.Broadcast();
+		OnCleaningProgress.Broadcast(CleaningPhase, GetCleaningProgress());
+		if (CleaningPhase == EWindowCleaningPhase::Complete)
+		{
+			OnCleaningComplete.Broadcast();
+		}
 	}
+}
+
+void AWindow::UploadMaskRegion(const FIntRect& Region)
+{
+	if (!SurfaceMask || Region.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 RegionWidth = Region.Width();
+	const int32 RegionHeight = Region.Height();
+	const uint32 SourcePitch = RegionWidth * sizeof(FColor);
+	uint8* SourceData = new uint8[SourcePitch * RegionHeight];
+	for (int32 Row = 0; Row < RegionHeight; ++Row)
+	{
+		FMemory::Memcpy(SourceData + Row * SourcePitch,
+			SurfaceMaskPixels.GetData() + (Region.Min.Y + Row) * MaskResolution + Region.Min.X,
+			SourcePitch);
+	}
+
+	FUpdateTextureRegion2D* UpdateRegion = new FUpdateTextureRegion2D(
+		Region.Min.X, Region.Min.Y, 0, 0, RegionWidth, RegionHeight);
+	SurfaceMask->UpdateTextureRegions(0, 1, UpdateRegion, SourcePitch, sizeof(FColor), SourceData,
+		[](uint8* Data, const FUpdateTextureRegion2D* Regions)
+		{
+			delete[] Data;
+			delete Regions;
+		});
 }
 
 bool AWindow::BeginCleaning(AHorrorCharacter* Character)

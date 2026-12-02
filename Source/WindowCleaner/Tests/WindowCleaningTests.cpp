@@ -1,8 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Camera/CameraComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "SprayTool.h"
@@ -12,6 +14,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Engine/SceneCapture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -104,6 +107,125 @@ bool FWindowPIEInteractionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+struct FWindowMaskRenderState
+{
+	TWeakObjectPtr<AWindow> Window;
+	TWeakObjectPtr<ASceneCapture2D> CaptureActor;
+	TArray<FColor> Before;
+	int32 Stage = 0;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FPrepareMaskRenderCommand, FAutomationTestBase*, Test, TSharedPtr<FWindowMaskRenderState>, State);
+
+bool FPrepareMaskRenderCommand::Update()
+{
+	UWorld* World = GEditor ? GEditor->PlayWorld : nullptr;
+	if (!Test->TestNotNull(TEXT("PIE world"), World))
+	{
+		return true;
+	}
+	UClass* WindowClass = LoadClass<AWindow>(nullptr, TEXT("/Game/Blueprints/BP_Window.BP_Window_C"));
+	AWindow* Window = WindowClass
+		? World->SpawnActor<AWindow>(WindowClass, FVector(100000.0, 100000.0, 100000.0), FRotator::ZeroRotator)
+		: nullptr;
+	ASceneCapture2D* CaptureActor = World->SpawnActor<ASceneCapture2D>();
+	UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(CaptureActor);
+	if (Test->TestNotNull(TEXT("Window"), Window) && Test->TestNotNull(TEXT("Capture actor"), CaptureActor)
+		&& Test->TestNotNull(TEXT("Render target"), Target))
+	{
+		State->Window = Window;
+		State->CaptureActor = CaptureActor;
+		Target->RenderTargetFormat = RTF_RGBA8;
+		Target->InitAutoFormat(128, 128);
+		Target->UpdateResourceImmediate(true);
+		USceneCaptureComponent2D* Capture = CaptureActor->GetCaptureComponent2D();
+		Capture->TextureTarget = Target;
+		Capture->CaptureSource = SCS_FinalColorLDR;
+		Capture->FOVAngle = 60.0f;
+		Capture->bCaptureEveryFrame = false;
+		Capture->bCaptureOnMovement = false;
+		Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		Capture->ShowOnlyActors.Add(Window);
+		Capture->SetWorldLocationAndRotation(Window->CleaningCamera->GetComponentLocation(), Window->CleaningCamera->GetComponentRotation());
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckMaskRenderCommand, FAutomationTestBase*, Test, TSharedPtr<FWindowMaskRenderState>, State);
+
+bool FCheckMaskRenderCommand::Update()
+{
+	AWindow* Window = State->Window.Get();
+	ASceneCapture2D* Actor = State->CaptureActor.Get();
+	if (!Test->TestNotNull(TEXT("Window"), Window) || !Test->TestNotNull(TEXT("Capture actor"), Actor))
+	{
+		return true;
+	}
+	USceneCaptureComponent2D* Capture = Actor->GetCaptureComponent2D();
+	Capture->CaptureScene();
+	TArray<FColor> Pixels;
+	const bool bRead = Capture->TextureTarget->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+	if (!Test->TestTrue(TEXT("Read render target"), bRead) || !Test->TestEqual(TEXT("Capture size"), Pixels.Num(), 128 * 128))
+	{
+		return true;
+	}
+	if (State->Stage == 0)
+	{
+		State->Before = MoveTemp(Pixels);
+		Window->ApplyBrush(FVector2D(20.0, 10.0), FVector2D(20.0, 10.0), true);
+	}
+	else if (State->Stage == 1)
+	{
+		const FColor Previous = State->Before[58 * 128 + 76];
+		const FColor Sprayed = Pixels[58 * 128 + 76];
+		const FColor Untouched = Pixels[70 * 128 + 52];
+		Test->TestTrue(TEXT("Spray appears at the cursor"), Sprayed.G > Previous.G + 30);
+		Test->TestTrue(TEXT("Opposite side remains dirty"), Untouched.G < Sprayed.G - 30);
+		for (int32 Row = 0; Row < 16; ++Row)
+		{
+			const double Height = -49.0 + Row * 98.0 / 15.0;
+			Window->ApplyBrush(FVector2D(-49.0, Height), FVector2D(49.0, Height), true);
+		}
+		Test->TestTrue(TEXT("Soaping completed"), Window->GetCleaningPhase() == EWindowCleaningPhase::Wiping);
+	}
+	else if (State->Stage == 2)
+	{
+		State->Before = MoveTemp(Pixels);
+		Window->ApplyBrush(FVector2D(20.0, 10.0), FVector2D(20.0, 10.0), false);
+	}
+	else
+	{
+		const FColor BeforeWipe = State->Before[58 * 128 + 76];
+		const FColor AfterWipe = Pixels[58 * 128 + 76];
+		const FColor Untouched = Pixels[70 * 128 + 52];
+		Test->TestTrue(TEXT("Wiper removes soap at the cursor"), BeforeWipe.G > AfterWipe.G + 30);
+		Test->TestTrue(TEXT("Soap remains away from the wiper"), Untouched.G > AfterWipe.G + 30);
+	}
+	++State->Stage;
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWindowMaskRenderTest, "WindowCleaner.Gameplay.MaskRendering",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWindowMaskRenderTest::RunTest(const FString& Parameters)
+{
+	FAutomationEditorCommonUtils::LoadMap(TEXT("/Game/Variant_Horror/Lvl_Horror"));
+	const TSharedPtr<FWindowMaskRenderState> State = MakeShared<FWindowMaskRenderState>();
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FPrepareMaskRenderCommand(this, State));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckMaskRenderCommand(this, State));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckMaskRenderCommand(this, State));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckMaskRenderCommand(this, State));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckMaskRenderCommand(this, State));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	return true;
+}
 #endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWindowToolPositionTest, "WindowCleaner.Gameplay.ToolPosition",
@@ -219,6 +341,10 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		Window->DispatchBeginPlay();
 		TestTrue(TEXT("Window starts dirty"), Window->GetCleaningPhase() == EWindowCleaningPhase::Soaping);
 		TestEqual(TEXT("Initial progress"), Window->GetCleaningProgress(), 0.0f);
+		TestTrue(TEXT("High-resolution cleaning mask is initialized"),
+			Window->SurfaceMask && Window->SurfaceMaskPixels.Num() == 512 * 512);
+		TestTrue(TEXT("The untouched surface starts covered in dirt"),
+			Window->SurfaceMaskPixels[256 * 512 + 256].R == 255 && Window->SurfaceMaskPixels[256 * 512 + 256].G == 0);
 
 		FVector2D Point;
 		TestTrue(TEXT("Camera-facing ray hits the surface"), Window->ProjectRayToSurface(
@@ -234,13 +360,19 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, false);
 		TestEqual(TEXT("Wiper cannot clean before soaping"), Window->GetCleaningProgress(), 0.0f);
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true);
-		TestEqual(TEXT("Base radius covers 12 cells"), Window->GetCleaningProgress(), 12.0f / 256.0f);
+		TestTrue(TEXT("Base brush covers a precise partial area"),
+			Window->GetCleaningProgress() > 0.0f && Window->GetCleaningProgress() < 0.1f);
+		TestTrue(TEXT("Brush edge is antialiased"), Window->SurfaceMaskPixels.ContainsByPredicate(
+			[](const FColor& Pixel) { return Pixel.R > 0 && Pixel.G > 0; }));
+		TestTrue(TEXT("Brush center is fully soaped"),
+			Window->SurfaceMaskPixels[256 * 512 + 256].R == 0 && Window->SurfaceMaskPixels[256 * 512 + 256].G == 255);
 		AWindow* WideWindow = World->SpawnActor<AWindow>(AWindow::StaticClass(), FVector(500.0, 0.0, 0.0), FRotator::ZeroRotator);
 		if (TestNotNull(TEXT("Window for wider brush"), WideWindow))
 		{
 			WideWindow->DispatchBeginPlay();
 			WideWindow->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true, 2.0f);
-			TestEqual(TEXT("Double radius covers 52 cells"), WideWindow->GetCleaningProgress(), 52.0f / 256.0f);
+			TestTrue(TEXT("Double radius covers substantially more area"),
+				WideWindow->GetCleaningProgress() > Window->GetCleaningProgress() * 2.5f);
 		}
 		const float PartialProgress = Window->GetCleaningProgress();
 		Window->EndCleaning(Character);
@@ -257,7 +389,12 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true);
 		TestEqual(TEXT("Spray cannot clean"), Window->GetCleaningProgress(), 0.0f);
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, false);
-		TestEqual(TEXT("Base wiper radius still covers 12 cells"), Window->GetCleaningProgress(), 12.0f / 256.0f);
+		TestTrue(TEXT("Wiper removes a precise partial area"),
+			Window->GetCleaningProgress() > 0.0f && Window->GetCleaningProgress() < 0.1f);
+		TestTrue(TEXT("Wiper edge is antialiased"), Window->SurfaceMaskPixels.ContainsByPredicate(
+			[](const FColor& Pixel) { return Pixel.G > 0 && Pixel.G < 255; }));
+		TestEqual(TEXT("Wiper clears the stroke center"),
+			static_cast<int32>(Window->SurfaceMaskPixels[256 * 512 + 256].G), 0);
 
 		for (int32 Row = 0; Row < 16; ++Row)
 		{

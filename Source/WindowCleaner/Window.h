@@ -7,8 +7,9 @@
 class AHorrorCharacter;
 class UBoxComponent;
 class UCameraComponent;
-class UInstancedStaticMeshComponent;
 class USceneComponent;
+class UTexture2D;
+class UMaterialInstanceDynamic;
 
 UENUM(BlueprintType)
 enum class EWindowCleaningPhase : uint8
@@ -77,24 +78,33 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	static constexpr int32 GridSize = 16;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FWindowCleaningTest;
+#endif
+
+	static constexpr int32 CoverageGridSize = 128;
+	static constexpr int32 MaskResolution = 512;
 	enum class ECellState : uint8 { Dirty, Soaped, Clean };
 
 	UPROPERTY(VisibleAnywhere, Category = "Window|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> DirtCells;
-
-	UPROPERTY(VisibleAnywhere, Category = "Window|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> SoapCells;
+	TObjectPtr<UStaticMeshComponent> SurfaceOverlay;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> StateMaterial;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> SurfaceMask;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SurfaceMaterial;
+
+	TArray<FColor> SurfaceMaskPixels;
 	TArray<ECellState> Cells;
-	TArray<FTransform> CellTransforms;
 	TWeakObjectPtr<AHorrorCharacter> ActiveCleaner;
 	EWindowCleaningPhase CleaningPhase = EWindowCleaningPhase::Soaping;
 	int32 SoapedCount = 0;
 	int32 CleanCount = 0;
 
 	void InitializeSurface();
+	void UploadMaskRegion(const FIntRect& Region);
 };
