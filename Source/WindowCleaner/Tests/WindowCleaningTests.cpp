@@ -1,18 +1,20 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "SprayTool.h"
 #include "Variant_Horror/HorrorCharacter.h"
 #include "Window.h"
+#include "WiperTool.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
 #include "GameFramework/PlayerController.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "WiperTool.h"
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FWindowInteractionInputCommand,
 	FAutomationTestBase*, Test, FKey, Key, bool, bPressed);
@@ -101,7 +103,98 @@ bool FWindowPIEInteractionTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 	return true;
 }
+
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWindowToolPositionTest, "WindowCleaner.Gameplay.ToolPosition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWindowToolPositionTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+
+	AWindow* Window = World->SpawnActor<AWindow>(AWindow::StaticClass(),
+		FVector(300.0, 100.0, 200.0), FRotator(0.0, 40.0, 0.0));
+	UClass* CharacterClass = LoadClass<AHorrorCharacter>(nullptr,
+		TEXT("/Game/Variant_Horror/Blueprints/BP_HorrorCharacter.BP_HorrorCharacter_C"));
+	AHorrorCharacter* Character = CharacterClass ? World->SpawnActor<AHorrorCharacter>(CharacterClass) : nullptr;
+	if (TestNotNull(TEXT("Window"), Window) && TestNotNull(TEXT("Character"), Character))
+	{
+		Window->DispatchBeginPlay();
+		Character->DispatchBeginPlay();
+		ASprayTool* Spray = Character->GetSprayTool();
+		AWiperTool* Wiper = Character->GetWiperTool();
+		if (TestNotNull(TEXT("Spray"), Spray) && TestNotNull(TEXT("Wiper"), Wiper))
+		{
+			Window->SetActorScale3D(FVector(1.0, 1.5, 0.75));
+			const FTransform Surface = Window->CleaningSurface->GetComponentTransform();
+			const FVector TowardCamera = Surface.TransformVector(FVector(-1.0, 0.0, 0.0)).GetSafeNormal();
+			const FVector Direction = -TowardCamera;
+			const FVector2D Point(20.0, -15.0);
+			const FVector Hit = Surface.TransformPosition(FVector(0.0, Point.X, Point.Y));
+			const FTransform SprayOriginalWorld = Spray->GetActorTransform();
+			Character->ActiveWindow = Window;
+			Character->BeginWindowToolPositioning();
+			Character->UpdateWindowToolAtRay(Hit + TowardCamera * 100.0, Direction);
+
+			auto ContactPoint = [](const AATool* Tool)
+			{
+				return Tool->GetActorTransform().TransformPosition(Tool->WindowContactPoint);
+			};
+			TestTrue(TEXT("Spray follows the cursor with its offset"),
+				ContactPoint(Spray).Equals(Hit + TowardCamera * Spray->WindowSurfaceDistance, 0.01));
+			TestTrue(TEXT("Spray is visible on the window"), !Spray->IsHidden());
+			TestEqual(TEXT("Moving without pressing does not soap"), Window->GetCleaningProgress(), 0.0f);
+
+			Character->bToolHeld = true;
+			Character->UpdateWindowToolAtRay(Hit + TowardCamera * 100.0, Direction);
+			TestTrue(TEXT("Using spray still soaps"), Window->GetCleaningProgress() > 0.0f);
+			AWindow* ReferenceWindow = World->SpawnActor<AWindow>(AWindow::StaticClass(), FVector(-500.0, 0.0, 0.0), FRotator::ZeroRotator);
+			if (TestNotNull(TEXT("Reference window"), ReferenceWindow))
+			{
+				ReferenceWindow->DispatchBeginPlay();
+				ReferenceWindow->ApplyBrush(Point, Point, true);
+				TestTrue(TEXT("Selected spray covers more than the base radius"),
+					Window->GetCleaningProgress() > ReferenceWindow->GetCleaningProgress() * 2.5f);
+			}
+			Character->UpdateWindowToolAtRay(Surface.TransformPosition(FVector(-100.0, 80.0, 0.0)), Direction);
+			TestTrue(TEXT("Tool is hidden outside the window"), Spray->IsHidden());
+			TestFalse(TEXT("Leaving the window ends the brush stroke"), Character->bHasPreviousBrushPoint);
+			Character->ReleaseSelectedTool();
+
+			Character->SelectWiperTool();
+			TestTrue(TEXT("Switching restores the old tool attachment transform"),
+				Spray->GetActorTransform().Equals(SprayOriginalWorld, 0.01));
+			const FTransform WiperOriginal = Character->PreviousToolRelativeTransform;
+			Character->UpdateWindowToolAtRay(Hit + TowardCamera * 100.0, Direction);
+			TestTrue(TEXT("Wiper contact follows the cursor close to the window"),
+				ContactPoint(Wiper).Equals(Hit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
+			TestTrue(TEXT("Spray is farther from the surface than wiper"),
+				Spray->WindowSurfaceDistance > Wiper->WindowSurfaceDistance);
+			TestTrue(TEXT("Wiper is visible on the window"), !Wiper->IsHidden());
+			TestTrue(TEXT("Wiper is oriented relative to the window camera"),
+				Wiper->GetActorQuat().Equals(Window->CleaningCamera->GetComponentQuat() * Wiper->WindowRotation.Quaternion(), 0.001));
+			const FVector NextHit = Surface.TransformPosition(FVector(0.0, -25.0, 10.0));
+			Character->UpdateWindowToolAtRay(NextHit + TowardCamera * 100.0, Direction);
+			TestTrue(TEXT("Wiper follows movement to another point"),
+				ContactPoint(Wiper).Equals(NextHit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
+			Character->ExitWindowCleaning();
+			TestTrue(TEXT("Exiting restores the equipped tool transform"),
+				Wiper->GetRootComponent()->GetRelativeTransform().Equals(WiperOriginal, 0.01));
+			TestFalse(TEXT("Exiting restores visibility"), Wiper->IsHidden());
+		}
+	}
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWindowCleaningTest, "WindowCleaner.Gameplay.Window",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -141,7 +234,14 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, false);
 		TestEqual(TEXT("Wiper cannot clean before soaping"), Window->GetCleaningProgress(), 0.0f);
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true);
-		TestTrue(TEXT("Spray covers part of the window"), Window->GetCleaningProgress() > 0.0f && Window->GetCleaningProgress() < 1.0f);
+		TestEqual(TEXT("Base radius covers 12 cells"), Window->GetCleaningProgress(), 12.0f / 256.0f);
+		AWindow* WideWindow = World->SpawnActor<AWindow>(AWindow::StaticClass(), FVector(500.0, 0.0, 0.0), FRotator::ZeroRotator);
+		if (TestNotNull(TEXT("Window for wider brush"), WideWindow))
+		{
+			WideWindow->DispatchBeginPlay();
+			WideWindow->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true, 2.0f);
+			TestEqual(TEXT("Double radius covers 52 cells"), WideWindow->GetCleaningProgress(), 52.0f / 256.0f);
+		}
 		const float PartialProgress = Window->GetCleaningProgress();
 		Window->EndCleaning(Character);
 		TestTrue(TEXT("Player can resume"), Window->BeginCleaning(Character));
@@ -156,6 +256,8 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Wiping starts at zero progress"), Window->GetCleaningProgress(), 0.0f);
 		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true);
 		TestEqual(TEXT("Spray cannot clean"), Window->GetCleaningProgress(), 0.0f);
+		Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, false);
+		TestEqual(TEXT("Base wiper radius still covers 12 cells"), Window->GetCleaningProgress(), 12.0f / 256.0f);
 
 		for (int32 Row = 0; Row < 16; ++Row)
 		{

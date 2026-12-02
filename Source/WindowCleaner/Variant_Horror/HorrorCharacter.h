@@ -32,6 +32,7 @@ class WINDOWCLEANER_API AHorrorCharacter : public AWindowCleanerCharacter
 
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FPlayerToolsTest;
+	friend class FWindowToolPositionTest;
 #endif
 
 	/** Player light source */
@@ -103,6 +104,9 @@ protected:
 	bool bToolHeld = false;
 	bool bHasPreviousBrushPoint = false;
 	FVector2D PreviousBrushPoint = FVector2D::ZeroVector;
+	TWeakObjectPtr<AATool> WindowPositionedTool;
+	FTransform PreviousToolRelativeTransform;
+	bool bPreviousToolHidden = false;
 
 	/** If true, we're sprinting */
 	bool bSprinting = false;
@@ -194,6 +198,9 @@ protected:
 	void SelectTool(AATool* Tool);
 	void ReleaseSelectedTool();
 	void UpdateWindowBrush();
+	void UpdateWindowToolAtRay(const FVector& Origin, const FVector& Direction);
+	void BeginWindowToolPositioning();
+	void RestoreWindowToolPosition();
 	void SetPlayerModelHidden(bool bHide);
 
 protected:

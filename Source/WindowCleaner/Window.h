@@ -47,6 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface", meta = (Units = "cm"))
 	float SurfaceOffset = -51.0f;
 
+	/** Base brush radius in surface-local centimeters; each tool can multiply it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface", meta = (ClampMin = "1.0", Units = "cm"))
 	float BrushRadius = 12.0f;
 
@@ -66,7 +67,7 @@ public:
 	float GetCleaningProgress() const;
 
 	bool ProjectRayToSurface(const FVector& Origin, const FVector& Direction, FVector2D& OutPosition) const;
-	void ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray);
+	void ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier = 1.0f);
 	bool BeginCleaning(AHorrorCharacter* Character);
 	void EndCleaning(AHorrorCharacter* Character);
 

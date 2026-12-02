@@ -185,12 +185,18 @@ void AHorrorCharacter::SelectTool(AATool* Tool)
 	{
 		return;
 	}
+	RestoreWindowToolPosition();
 	if (IsValid(SelectedTool))
 	{
 		SelectedTool->OnUnequipped();
 	}
 	SelectedTool = Tool;
 	bHasPreviousBrushPoint = false;
+	if (IsValid(ActiveWindow))
+	{
+		BeginWindowToolPositioning();
+		UpdateWindowBrush();
+	}
 }
 
 void AHorrorCharacter::SelectSprayTool()
@@ -226,7 +232,7 @@ void AHorrorCharacter::ReleaseSelectedTool()
 void AHorrorCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bToolHeld && IsValid(ActiveWindow))
+	if (IsValid(ActiveWindow))
 	{
 		UpdateWindowBrush();
 	}
@@ -242,19 +248,68 @@ void AHorrorCharacter::UpdateWindowBrush()
 	}
 	FVector Origin;
 	FVector Direction;
-	FVector2D Point;
-	if (!PC->DeprojectMousePositionToWorld(Origin, Direction) || !ActiveWindow->ProjectRayToSurface(Origin, Direction, Point))
+	if (!PC->DeprojectMousePositionToWorld(Origin, Direction))
+	{
+		bHasPreviousBrushPoint = false;
+		SelectedTool->SetActorHiddenInGame(true);
+		return;
+	}
+	UpdateWindowToolAtRay(Origin, Direction);
+}
+
+void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVector& Direction)
+{
+	if (!IsValid(ActiveWindow) || !IsValid(SelectedTool) || !SelectedTool->bIsEquipped)
 	{
 		bHasPreviousBrushPoint = false;
 		return;
 	}
-	const bool bSpray = SelectedTool == SprayTool;
-	if (bSpray || SelectedTool == WiperTool)
+	FVector2D Point;
+	if (!ActiveWindow->ProjectRayToSurface(Origin, Direction, Point))
 	{
-		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray);
+		bHasPreviousBrushPoint = false;
+		SelectedTool->SetActorHiddenInGame(true);
+		return;
+	}
+
+	const FTransform Surface = ActiveWindow->CleaningSurface->GetComponentTransform();
+	const FVector SurfacePoint = Surface.TransformPosition(FVector(0.0, Point.X, Point.Y));
+	const FVector TowardCamera = Surface.TransformVector(FVector(-1.0, 0.0, 0.0)).GetSafeNormal();
+	const FQuat ToolRotation = ActiveWindow->CleaningCamera->GetComponentQuat() * SelectedTool->WindowRotation.Quaternion();
+	const FVector ContactOffset = ToolRotation.RotateVector(SelectedTool->GetActorScale3D() * SelectedTool->WindowContactPoint);
+	SelectedTool->SetActorLocationAndRotation(
+		SurfacePoint + TowardCamera * FMath::Max(SelectedTool->WindowSurfaceDistance, 0.0f) - ContactOffset,
+		ToolRotation);
+	SelectedTool->SetActorHiddenInGame(false);
+
+	const bool bSpray = SelectedTool == SprayTool;
+	if (bToolHeld && (bSpray || SelectedTool == WiperTool))
+	{
+		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier);
 		PreviousBrushPoint = Point;
 		bHasPreviousBrushPoint = true;
 	}
+}
+
+void AHorrorCharacter::BeginWindowToolPositioning()
+{
+	if (IsValid(SelectedTool) && SelectedTool->bIsEquipped)
+	{
+		WindowPositionedTool = SelectedTool;
+		PreviousToolRelativeTransform = SelectedTool->GetRootComponent()->GetRelativeTransform();
+		bPreviousToolHidden = SelectedTool->IsHidden();
+		SelectedTool->SetActorHiddenInGame(true);
+	}
+}
+
+void AHorrorCharacter::RestoreWindowToolPosition()
+{
+	if (AATool* Tool = WindowPositionedTool.Get())
+	{
+		Tool->SetActorRelativeTransform(PreviousToolRelativeTransform);
+		Tool->SetActorHiddenInGame(bPreviousToolHidden);
+	}
+	WindowPositionedTool.Reset();
 }
 
 void AHorrorCharacter::InteractWithWindow()
@@ -298,6 +353,7 @@ void AHorrorCharacter::InteractWithWindow()
 
 	ActiveWindow = Window;
 	CleaningController = PC;
+	BeginWindowToolPositioning();
 	PreviousViewTarget = PC->GetViewTarget();
 	bPreviousShowMouseCursor = PC->bShowMouseCursor;
 	PC->SetIgnoreMoveInput(true);
@@ -347,6 +403,7 @@ bool AHorrorCharacter::IsCleaningWindow() const
 void AHorrorCharacter::ExitWindowCleaning()
 {
 	ReleaseSelectedTool();
+	RestoreWindowToolPosition();
 	if (IsValid(ActiveWindow))
 	{
 		SetPlayerModelHidden(false);

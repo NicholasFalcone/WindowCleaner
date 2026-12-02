@@ -31,6 +31,22 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Tool")
 	bool bIsEquipped = false;
 
+	/** Contact point in the tool's local space, aligned with the cursor on the window. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window")
+	FVector WindowContactPoint = FVector::ZeroVector;
+
+	/** Tool orientation relative to the window's cleaning camera. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window")
+	FRotator WindowRotation = FRotator::ZeroRotator;
+
+	/** Distance from the surface toward the cleaning camera. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window", meta = (ClampMin = "0.0", Units = "cm"))
+	float WindowSurfaceDistance = 30.0f;
+
+	/** Multiplies the window's brush radius for this tool. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window", meta = (ClampMin = "0.1", UIMin = "0.1"))
+	float BrushRadiusMultiplier = 1.0f;
+
 	UFUNCTION(BlueprintCallable, Category = "Tool")
 	virtual void OnEquipped(ACharacter* InOwnerCharacter);
 

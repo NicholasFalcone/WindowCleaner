@@ -135,7 +135,7 @@ bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Directio
 	return true;
 }
 
-void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray)
+void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier)
 {
 	if (Cells.IsEmpty() || CleaningPhase == EWindowCleaningPhase::Complete
 		|| (bSpray != (CleaningPhase == EWindowCleaningPhase::Soaping)))
@@ -145,7 +145,7 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 
 	const float Width = FMath::Max(SurfaceWidth, 1.0f);
 	const float Height = FMath::Max(SurfaceHeight, 1.0f);
-	const float Radius = FMath::Max(BrushRadius, 1.0f);
+	const float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
 	const float Step = FMath::Min(Width, Height) / (GridSize * 2.0f);
 	const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(Start, End) / Step));
 	bool bChanged = false;
