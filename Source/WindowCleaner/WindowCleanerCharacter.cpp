@@ -8,7 +8,10 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "RopeMovement.h"
+#include "RopeAnchorPoint.h"
 #include "WindowCleaner.h"
+#include "Kismet/GameplayStatics.h"
 
 AWindowCleanerCharacter::AWindowCleanerCharacter()
 {
@@ -42,6 +45,9 @@ AWindowCleanerCharacter::AWindowCleanerCharacter()
 	// Configure character movement
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
+
+	// Create rope movement component
+	RopeMovementComponent = CreateDefaultSubobject<URopeMovementComponent>(TEXT("Rope Movement"));
 }
 
 void AWindowCleanerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -55,14 +61,31 @@ void AWindowCleanerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AWindowCleanerCharacter::MoveInput);
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Completed, this, &AWindowCleanerCharacter::StopMoveInput);
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Canceled, this, &AWindowCleanerCharacter::StopMoveInput);
 
 		// Looking/Aiming
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AWindowCleanerCharacter::LookInput);
 		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AWindowCleanerCharacter::LookInput);
+
+		// Rope Interaction
+		if (RopeInteractionAction)
+		{
+			EnhancedInputComponent->BindAction(RopeInteractionAction, ETriggerEvent::Started, this, &AWindowCleanerCharacter::DoRopeInteraction);
+		}
 	}
 	else
 	{
 		UE_LOG(LogWindowCleaner, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
+	}
+}
+
+void AWindowCleanerCharacter::StopMoveInput(const FInputActionValue& Value)
+{
+	if (RopeMovementComponent)
+	{
+		RopeMovementComponent->UpdateRopeProgress(0.0f);
+		RopeMovementComponent->UpdateRopeSwing(0.0f);
 	}
 }
 
@@ -101,9 +124,18 @@ void AWindowCleanerCharacter::DoMove(float Right, float Forward)
 {
 	if (GetController())
 	{
-		// pass the move inputs
-		AddMovementInput(GetActorRightVector(), Right);
-		AddMovementInput(GetActorForwardVector(), Forward);
+		// If on rope, convert input to rope movement
+		if (RopeMovementComponent && RopeMovementComponent->IsOnRope())
+		{
+			RopeMovementComponent->UpdateRopeProgress(Forward);  // W/S moves along rope
+			RopeMovementComponent->UpdateRopeSwing(Right);       // A/D swings
+		}
+		else
+		{
+			// Normal movement
+			AddMovementInput(GetActorRightVector(), Right);
+			AddMovementInput(GetActorForwardVector(), Forward);
+		}
 	}
 }
 
@@ -117,4 +149,53 @@ void AWindowCleanerCharacter::DoJumpEnd()
 {
 	// pass StopJumping to the character
 	StopJumping();
+}
+
+void AWindowCleanerCharacter::DoRopeInteraction()
+{
+	if (!RopeMovementComponent)
+	{
+		return;
+	}
+
+	// If already on rope, detach
+	if (RopeMovementComponent->IsOnRope())
+	{
+		RopeMovementComponent->DetachFromRope();
+		return;
+	}
+
+	// Look for nearby rope anchor
+	ARopeAnchorPoint* NearbyAnchor = GetNearbyRopeAnchor();
+	if (NearbyAnchor)
+	{
+		RopeMovementComponent->AttachToRope(NearbyAnchor);
+	}
+}
+
+ARopeAnchorPoint* AWindowCleanerCharacter::GetNearbyRopeAnchor() const
+{
+	if (!GetWorld())
+	{
+		return nullptr;
+	}
+
+	ARopeAnchorPoint* NearestAnchor = nullptr;
+	float NearestDistance = RopeDetectionRadius;
+
+	for (TActorIterator<ARopeAnchorPoint> ActorIter(GetWorld()); ActorIter; ++ActorIter)
+	{
+		ARopeAnchorPoint* Anchor = *ActorIter;
+		if (Anchor)
+		{
+			float Distance = FVector::Dist(GetActorLocation(), Anchor->GetRopeStartPosition());
+			if (Anchor->IsPlayerInRange(this) && Distance < NearestDistance)
+			{
+				NearestDistance = Distance;
+				NearestAnchor = Anchor;
+			}
+		}
+	}
+
+	return NearestAnchor;
 }

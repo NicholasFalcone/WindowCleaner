@@ -187,6 +187,7 @@ protected:
 	virtual void PawnClientRestart() override;
 	virtual void UnPossessed() override;
 	virtual void DoJumpStart() override;
+	virtual void DoRopeInteraction() override;
 
 	void CreateToolMappingContext();
 	void RemoveToolMappingContext();

@@ -5,12 +5,15 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "EngineUtils.h"
 #include "WindowCleanerCharacter.generated.h"
 
 class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
+class URopeMovementComponent;
+class ARopeAnchorPoint;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -48,6 +51,10 @@ protected:
 	/** Mouse Look Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	class UInputAction* MouseLookAction;
+
+	/** Rope Interaction Input Action */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	class UInputAction* RopeInteractionAction;
 	
 public:
 	AWindowCleanerCharacter();
@@ -56,6 +63,7 @@ protected:
 
 	/** Called from Input Actions for movement input */
 	void MoveInput(const FInputActionValue& Value);
+	void StopMoveInput(const FInputActionValue& Value);
 
 	/** Called from Input Actions for looking input */
 	void LookInput(const FInputActionValue& Value);
@@ -76,6 +84,13 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpEnd();
 
+	/** Handles rope interaction (attach/detach) */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	virtual void DoRopeInteraction();
+
+	/** Check for nearby rope anchor points */
+	ARopeAnchorPoint* GetNearbyRopeAnchor() const;
+
 protected:
 
 	/** Set up input action bindings */
@@ -89,6 +104,19 @@ public:
 
 	/** Returns first person camera component **/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
+
+	/** Get rope movement component */
+	URopeMovementComponent* GetRopeMovementComponent() const { return RopeMovementComponent; }
+
+private:
+
+	/** Rope movement component for climbing mechanics */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	class URopeMovementComponent* RopeMovementComponent;
+
+	/** Detection radius for nearby rope anchors */
+	UPROPERTY(EditAnywhere, Category = "Rope Movement", meta = (ClampMin = "100.0", ClampMax = "5000.0"))
+	float RopeDetectionRadius = 500.0f;
 
 };
 

@@ -381,6 +381,14 @@ void AHorrorCharacter::DoJumpStart()
 	}
 }
 
+void AHorrorCharacter::DoRopeInteraction()
+{
+	if (!IsValid(ActiveWindow))
+	{
+		Super::DoRopeInteraction();
+	}
+}
+
 void AHorrorCharacter::DoStartSprint()
 {
 	// set the sprinting flag
