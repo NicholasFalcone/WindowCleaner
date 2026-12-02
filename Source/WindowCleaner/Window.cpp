@@ -89,8 +89,8 @@ void AWindow::InitializeSurface()
 	SurfaceMaskPixels.Init(FColor(255, 0, 0, 255), MaskResolution * MaskResolution);
 	SurfaceMask->UpdateResource();
 	SurfaceMaterial->SetTextureParameterValue(TEXT("WindowMask"), SurfaceMask);
-	SurfaceMaterial->SetVectorParameterValue(TEXT("DirtTint"), FLinearColor(0.005f, 0.065f, 0.045f));
-	SurfaceMaterial->SetVectorParameterValue(TEXT("SoapTint"), FLinearColor(0.0f, 1.0f, 0.72f));
+	SurfaceMaterial->SetVectorParameterValue(TEXT("DirtTint"), DirtTintColor);
+	SurfaceMaterial->SetVectorParameterValue(TEXT("SoapTint"), SoapTintColor);
 	Cells.Init(ECellState::Dirty, CoverageGridSize * CoverageGridSize);
 	UploadMaskRegion(FIntRect(0, 0, MaskResolution, MaskResolution));
 }

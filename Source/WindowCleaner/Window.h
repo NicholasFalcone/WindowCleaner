@@ -107,4 +107,11 @@ private:
 
 	void InitializeSurface();
 	void UploadMaskRegion(const FIntRect& Region);
+
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface")
+	FLinearColor DirtTintColor;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface")	
+	FLinearColor SoapTintColor;
 };

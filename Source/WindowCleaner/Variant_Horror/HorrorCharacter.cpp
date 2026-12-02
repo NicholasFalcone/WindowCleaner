@@ -278,7 +278,7 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	const FQuat ToolRotation = ActiveWindow->CleaningCamera->GetComponentQuat() * SelectedTool->WindowRotation.Quaternion();
 	const FVector ContactOffset = ToolRotation.RotateVector(SelectedTool->GetActorScale3D() * SelectedTool->WindowContactPoint);
 	SelectedTool->SetActorLocationAndRotation(
-		SurfacePoint + TowardCamera * FMath::Max(SelectedTool->WindowSurfaceDistance, 0.0f) - ContactOffset,
+		SurfacePoint + SelectedTool->WindowSurfaceOffset + (TowardCamera * FMath::Max(SelectedTool->WindowSurfaceDistance, 0.0f)) - ContactOffset,
 		ToolRotation);
 	SelectedTool->SetActorHiddenInGame(false);
 

@@ -43,6 +43,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window", meta = (ClampMin = "0.0", Units = "cm"))
 	float WindowSurfaceDistance = 30.0f;
 
+	/** Distance from the surface toward the cleaning camera. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tool|Window", meta = (Units = "cm"))
+	FVector WindowSurfaceOffset = FVector(0.0f, 0.0f, 0.0f);
+
 	/** Multiplies the window's brush radius for this tool. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tool|Window", meta = (ClampMin = "0.1", UIMin = "0.1"))
 	float BrushRadiusMultiplier = 1.0f;
