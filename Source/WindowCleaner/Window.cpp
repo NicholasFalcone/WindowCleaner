@@ -7,6 +7,7 @@
 #include "Engine/Texture2D.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Variant_Horror/HorrorCharacter.h"
+#include "Materials/WindowCleaningTextures.h"
 #include "WindowCleaner.h"
 
 AWindow::AWindow()
@@ -91,6 +92,10 @@ void AWindow::InitializeSurface()
 	SurfaceMaterial->SetTextureParameterValue(TEXT("WindowMask"), SurfaceMask);
 	SurfaceMaterial->SetVectorParameterValue(TEXT("DirtTint"), DirtTintColor);
 	SurfaceMaterial->SetVectorParameterValue(TEXT("SoapTint"), SoapTintColor);
+	
+	// Apply tileable pattern textures
+	ApplyPatternTextures();
+	
 	Cells.Init(ECellState::Dirty, CoverageGridSize * CoverageGridSize);
 	UploadMaskRegion(FIntRect(0, 0, MaskResolution, MaskResolution));
 }
@@ -262,6 +267,27 @@ void AWindow::UploadMaskRegion(const FIntRect& Region)
 			delete[] Data;
 			delete Regions;
 		});
+}
+
+void AWindow::ApplyPatternTextures()
+{
+	if (!SurfaceMaterial)
+	{
+		return;
+	}
+
+	// Try to load the helper object to apply pattern textures
+	UWindowCleaningTextures* TextureHelper = NewObject<UWindowCleaningTextures>();
+	if (TextureHelper && TextureHelper->LoadTexturesFromGame())
+	{
+		TextureHelper->ApplyTexturesToMaterial(SurfaceMaterial, DirtTintColor, SoapTintColor);
+		TextureHelper->UpdateTileScale(SurfaceMaterial, PatternTileScale);
+		UE_LOG(LogWindowCleaner, Log, TEXT("%s: Applied pattern textures successfully"), *GetName());
+	}
+	else
+	{
+		UE_LOG(LogWindowCleaner, Warning, TEXT("%s: Could not load pattern textures from /Game/WindowCleaning/"), *GetName());
+	}
 }
 
 bool AWindow::BeginCleaning(AHorrorCharacter* Character)

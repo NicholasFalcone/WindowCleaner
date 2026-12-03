@@ -107,6 +107,7 @@ private:
 
 	void InitializeSurface();
 	void UploadMaskRegion(const FIntRect& Region);
+	void ApplyPatternTextures();
 
 
 public:
@@ -114,4 +115,8 @@ public:
 	FLinearColor DirtTintColor;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface")	
 	FLinearColor SoapTintColor;
+
+	/** Scale factor for tiling pattern textures (1.0 = 1 tile, 4.0 = 4 tiles across surface) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface", meta = (ClampMin = "1.0", ClampMax = "16.0"))
+	float PatternTileScale = 4.0f;
 };
