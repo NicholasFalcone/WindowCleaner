@@ -54,11 +54,7 @@ void URopeMovementComponent::AttachToRope(ARopeAnchorPoint* AnchorPoint)
 	}
 
 	const FVector Direction = AnchorPoint->GetRopeDirection();
-	SwingRight = FVector::VectorPlaneProject(Character->GetActorRightVector(), Direction).GetSafeNormal();
-	if (SwingRight.IsNearlyZero())
-	{
-		SwingRight = FVector::CrossProduct(Direction, FVector::UpVector).GetSafeNormal();
-	}
+	SwingRight = AnchorPoint->GetActorRightVector();
 
 	Character->GetCharacterMovement()->StopMovementImmediately();
 	Character->ConsumeMovementInputVector();
