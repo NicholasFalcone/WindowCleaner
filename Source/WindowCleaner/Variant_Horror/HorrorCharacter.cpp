@@ -118,8 +118,14 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 			EnhancedInputComponent->BindAction(UseToolAction, ETriggerEvent::Completed, this, &AHorrorCharacter::ReleaseSelectedTool);
 			EnhancedInputComponent->BindAction(UseToolAction, ETriggerEvent::Canceled, this, &AHorrorCharacter::ReleaseSelectedTool);
 			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, this, &AHorrorCharacter::InteractWithWindow);
-
 		}
+	}
+	
+	// Setup raw input bindings for wiper rotation
+	if (PlayerInputComponent)
+	{
+		PlayerInputComponent->BindKey(EKeys::MouseScrollUp, EInputEvent::IE_Pressed, this, &AHorrorCharacter::OnWiperRotateUp);
+		PlayerInputComponent->BindKey(EKeys::MouseScrollDown, EInputEvent::IE_Pressed, this, &AHorrorCharacter::OnWiperRotateDown);
 	}
 }
 
@@ -229,6 +235,22 @@ void AHorrorCharacter::ReleaseSelectedTool()
 	bHasPreviousBrushPoint = false;
 }
 
+void AHorrorCharacter::OnWiperRotateUp()
+{
+	if (IsValid(WiperTool) && IsValid(ActiveWindow) && SelectedTool == WiperTool)
+	{
+		WiperTool->AdjustRotation(5.0f);
+	}
+}
+
+void AHorrorCharacter::OnWiperRotateDown()
+{
+	if (IsValid(WiperTool) && IsValid(ActiveWindow) && SelectedTool == WiperTool)
+	{
+		WiperTool->AdjustRotation(-5.0f);
+	}
+}
+
 void AHorrorCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -285,7 +307,12 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	const bool bSpray = SelectedTool == SprayTool;
 	if (bToolHeld && (bSpray || SelectedTool == WiperTool))
 	{
-		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier);
+		float WiperRotation = 0.0f;
+		if (!bSpray && IsValid(WiperTool) && SelectedTool == WiperTool)
+		{
+			WiperRotation = WiperTool->GetWiperRotationAngle();
+		}
+		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier, WiperRotation);
 		PreviousBrushPoint = Point;
 		bHasPreviousBrushPoint = true;
 	}

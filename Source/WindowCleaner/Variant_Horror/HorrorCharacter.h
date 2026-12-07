@@ -197,6 +197,8 @@ protected:
 	void RemoveToolMappingContext();
 	void SelectTool(AATool* Tool);
 	void ReleaseSelectedTool();
+	void OnWiperRotateUp();
+	void OnWiperRotateDown();
 	void UpdateWindowBrush();
 	void UpdateWindowToolAtRay(const FVector& Origin, const FVector& Direction);
 	void BeginWindowToolPositioning();

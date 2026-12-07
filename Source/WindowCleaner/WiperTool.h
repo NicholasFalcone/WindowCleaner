@@ -10,10 +10,21 @@ class WINDOWCLEANER_API AWiperTool : public AATool
 	GENERATED_BODY()
 
 public:
-	AWiperTool()
-	{
-		WindowContactPoint = FVector(0.0, 0.0, 66.0);
-		WindowRotation = FRotator(0.0, 90.0, 0.0);
-		WindowSurfaceDistance = 1.0f;
-	}
+	AWiperTool();
+
+	/** Current rotation angle of the wiper in degrees (0-360) */
+	UPROPERTY(BlueprintReadOnly, Category = "Wiper")
+	float WiperRotationAngle = 0.0f;
+
+	/** Adjusts the wiper rotation by delta degrees */
+	UFUNCTION(BlueprintCallable, Category = "Wiper")
+	void AdjustRotation(float DeltaRotation);
+
+	/** Gets the current wiper rotation angle */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Wiper")
+	float GetWiperRotationAngle() const;
+
+	/** Resets the wiper rotation to 0 degrees */
+	UFUNCTION(BlueprintCallable, Category = "Wiper")
+	void ResetRotation() { WiperRotationAngle = 0.0f; }
 };

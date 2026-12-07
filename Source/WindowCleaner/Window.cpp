@@ -132,7 +132,7 @@ bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Directio
 	return true;
 }
 
-void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier)
+void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier, float WiperRotationAngle)
 {
 	if (Cells.IsEmpty() || CleaningPhase == EWindowCleaningPhase::Complete
 		|| (bSpray != (CleaningPhase == EWindowCleaningPhase::Soaping)))
@@ -142,7 +142,19 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 
 	const float Width = FMath::Max(SurfaceWidth, 1.0f);
 	const float Height = FMath::Max(SurfaceHeight, 1.0f);
-	const float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
+	float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
+	
+	// For wiper tool (not spray), adjust radius based on rotation angle for realistic wiping
+	if (!bSpray && !FMath::IsNearlyZero(WiperRotationAngle, 0.1f))
+	{
+		// Convert angle to radians
+		float AngleRad = FMath::DegreesToRadians(WiperRotationAngle);
+		// Calculate the effective width based on angle (from 0 to 90 degrees represents the full range)
+		float AngleNorm = FMath::Abs(FMath::Sin(AngleRad));
+		// Modulate the radius based on the angle - maximum coverage at 90 degrees (perpendicular)
+		Radius = Radius * (0.4f + 0.6f * AngleNorm);
+	}
+	
 	const float CellWidth = Width / CoverageGridSize;
 	const float CellHeight = Height / CoverageGridSize;
 	const float Feather = FMath::Max(0.5f, FMath::Min(Width, Height) / MaskResolution * 1.25f);
