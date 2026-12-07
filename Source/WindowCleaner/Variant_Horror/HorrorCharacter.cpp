@@ -240,6 +240,7 @@ void AHorrorCharacter::OnWiperRotateUp()
 	if (IsValid(WiperTool) && IsValid(ActiveWindow) && SelectedTool == WiperTool)
 	{
 		WiperTool->AdjustRotation(5.0f);
+		bHasPreviousBrushPoint = false;
 	}
 }
 
@@ -248,6 +249,7 @@ void AHorrorCharacter::OnWiperRotateDown()
 	if (IsValid(WiperTool) && IsValid(ActiveWindow) && SelectedTool == WiperTool)
 	{
 		WiperTool->AdjustRotation(-5.0f);
+		bHasPreviousBrushPoint = false;
 	}
 }
 
@@ -297,7 +299,10 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	const FTransform Surface = ActiveWindow->CleaningSurface->GetComponentTransform();
 	const FVector SurfacePoint = Surface.TransformPosition(FVector(0.0, Point.X, Point.Y));
 	const FVector TowardCamera = Surface.TransformVector(FVector(-1.0, 0.0, 0.0)).GetSafeNormal();
-	const FQuat ToolRotation = ActiveWindow->CleaningCamera->GetComponentQuat() * SelectedTool->WindowRotation.Quaternion();
+	const float WiperRotation = SelectedTool == WiperTool ? WiperTool->GetWiperRotationAngle() : 0.0f;
+	const FQuat ToolRotation = ActiveWindow->CleaningCamera->GetComponentQuat()
+		* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(WiperRotation))
+		* SelectedTool->WindowRotation.Quaternion();
 	const FVector ContactOffset = ToolRotation.RotateVector(SelectedTool->GetActorScale3D() * SelectedTool->WindowContactPoint);
 	SelectedTool->SetActorLocationAndRotation(
 		SurfacePoint + SelectedTool->WindowSurfaceOffset + (TowardCamera * FMath::Max(SelectedTool->WindowSurfaceDistance, 0.0f)) - ContactOffset,
@@ -307,11 +312,6 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	const bool bSpray = SelectedTool == SprayTool;
 	if (bToolHeld && (bSpray || SelectedTool == WiperTool))
 	{
-		float WiperRotation = 0.0f;
-		if (!bSpray && IsValid(WiperTool) && SelectedTool == WiperTool)
-		{
-			WiperRotation = WiperTool->GetWiperRotationAngle();
-		}
 		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier, WiperRotation);
 		PreviousBrushPoint = Point;
 		bHasPreviousBrushPoint = true;

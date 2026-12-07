@@ -142,26 +142,57 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 
 	const float Width = FMath::Max(SurfaceWidth, 1.0f);
 	const float Height = FMath::Max(SurfaceHeight, 1.0f);
-	float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
-	
-	// For wiper tool (not spray), adjust radius based on rotation angle for realistic wiping
-	if (!bSpray && !FMath::IsNearlyZero(WiperRotationAngle, 0.1f))
-	{
-		// Convert angle to radians
-		float AngleRad = FMath::DegreesToRadians(WiperRotationAngle);
-		// Calculate the effective width based on angle (from 0 to 90 degrees represents the full range)
-		float AngleNorm = FMath::Abs(FMath::Sin(AngleRad));
-		// Modulate the radius based on the angle - maximum coverage at 90 degrees (perpendicular)
-		Radius = Radius * (0.4f + 0.6f * AngleNorm);
-	}
-	
+	const float Radius = FMath::Max(BrushRadius * RadiusMultiplier, 1.0f);
 	const float CellWidth = Width / CoverageGridSize;
 	const float CellHeight = Height / CoverageGridSize;
 	const float Feather = FMath::Max(0.5f, FMath::Min(Width, Height) / MaskResolution * 1.25f);
-	const int32 MinCellX = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.X, End.X) - Radius + Width * 0.5f) / CellWidth), 0, CoverageGridSize - 1);
-	const int32 MaxCellX = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.X, End.X) + Radius + Width * 0.5f) / CellWidth), 0, CoverageGridSize);
-	const int32 MinCellY = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.Y, End.Y) - Radius + Height * 0.5f) / CellHeight), 0, CoverageGridSize - 1);
-	const int32 MaxCellY = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.Y, End.Y) + Radius + Height * 0.5f) / CellHeight), 0, CoverageGridSize);
+	const float HalfThickness = FMath::Max(CellWidth, CellHeight) * 0.75f;
+	const float StrokeFeather = bSpray ? Feather : FMath::Min(Feather, HalfThickness * 0.5f);
+	const double Angle = FMath::DegreesToRadians(static_cast<double>(WiperRotationAngle));
+	const FVector2D Blade(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius);
+	const FVector2D Corners[] = { Start - Blade, Start + Blade, End + Blade, End - Blade };
+	const FVector2D Movement = End - Start;
+	const FVector2D BladeSpan = Blade * 2.0;
+	const double Determinant = FVector2D::CrossProduct(Movement, BladeSpan);
+	auto DistanceToStroke = [&](const FVector2D& Point) -> double
+	{
+		if (bSpray)
+		{
+			return FMath::Sqrt(FMath::PointDistToSegmentSquared(
+				FVector(Point.X, Point.Y, 0.0), FVector(Start.X, Start.Y, 0.0), FVector(End.X, End.Y, 0.0)));
+		}
+
+		if (!FMath::IsNearlyZero(Determinant))
+		{
+			const FVector2D Relative = Point - Corners[0];
+			const double AlongMovement = FVector2D::CrossProduct(Relative, BladeSpan) / Determinant;
+			const double AlongBlade = FVector2D::CrossProduct(Movement, Relative) / Determinant;
+			if (AlongMovement >= 0.0 && AlongMovement <= 1.0 && AlongBlade >= 0.0 && AlongBlade <= 1.0)
+			{
+				return 0.0;
+			}
+		}
+		double DistanceSquared = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FVector2D& A = Corners[Index];
+			const FVector2D& B = Corners[(Index + 1) % 4];
+			DistanceSquared = FMath::Min(DistanceSquared, FMath::PointDistToSegmentSquared(
+				FVector(Point.X, Point.Y, 0.0), FVector(A.X, A.Y, 0.0), FVector(B.X, B.Y, 0.0)));
+		}
+		return FMath::Sqrt(DistanceSquared);
+	};
+	const float StrokeRadius = bSpray ? Radius : HalfThickness;
+	const FVector2D Extent = bSpray ? FVector2D(Radius, Radius)
+		: FVector2D(FMath::Abs(Blade.X) + HalfThickness + StrokeFeather, FMath::Abs(Blade.Y) + HalfThickness + StrokeFeather);
+	const double MinX = FMath::Min(Start.X, End.X) - Extent.X;
+	const double MaxX = FMath::Max(Start.X, End.X) + Extent.X;
+	const double MinY = FMath::Min(Start.Y, End.Y) - Extent.Y;
+	const double MaxY = FMath::Max(Start.Y, End.Y) + Extent.Y;
+	const int32 MinCellX = FMath::Clamp(FMath::FloorToInt((MinX + Width * 0.5f) / CellWidth), 0, CoverageGridSize - 1);
+	const int32 MaxCellX = FMath::Clamp(FMath::CeilToInt((MaxX + Width * 0.5f) / CellWidth), 0, CoverageGridSize);
+	const int32 MinCellY = FMath::Clamp(FMath::FloorToInt((MinY + Height * 0.5f) / CellHeight), 0, CoverageGridSize - 1);
+	const int32 MaxCellY = FMath::Clamp(FMath::CeilToInt((MaxY + Height * 0.5f) / CellHeight), 0, CoverageGridSize);
 	bool bChanged = false;
 	for (int32 Row = MinCellY; Row < MaxCellY; ++Row)
 	{
@@ -169,8 +200,7 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 		{
 			const FVector2D Point(-Width * 0.5f + (Column + 0.5f) * CellWidth,
 				-Height * 0.5f + (Row + 0.5f) * CellHeight);
-			if (FMath::PointDistToSegmentSquared(FVector(Point.X, Point.Y, 0.0f),
-				FVector(Start.X, Start.Y, 0.0f), FVector(End.X, End.Y, 0.0f)) > FMath::Square(Radius))
+			if (DistanceToStroke(Point) > StrokeRadius)
 			{
 				continue;
 			}
@@ -196,10 +226,10 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 
 	const float MaskWidth = FMath::Max(SurfaceWidth, 1.0f);
 	const float MaskHeight = FMath::Max(SurfaceHeight, 1.0f);
-	const int32 MinPixelX = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.X, End.X) - Radius + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution - 1);
-	const int32 MaxPixelX = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.X, End.X) + Radius + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution);
-	const int32 MinPixelY = FMath::Clamp(FMath::FloorToInt((FMath::Min(Start.Y, End.Y) - Radius + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution - 1);
-	const int32 MaxPixelY = FMath::Clamp(FMath::CeilToInt((FMath::Max(Start.Y, End.Y) + Radius + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution);
+	const int32 MinPixelX = FMath::Clamp(FMath::FloorToInt((MinX + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution - 1);
+	const int32 MaxPixelX = FMath::Clamp(FMath::CeilToInt((MaxX + MaskWidth * 0.5f) / MaskWidth * MaskResolution), 0, MaskResolution);
+	const int32 MinPixelY = FMath::Clamp(FMath::FloorToInt((MinY + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution - 1);
+	const int32 MaxPixelY = FMath::Clamp(FMath::CeilToInt((MaxY + MaskHeight * 0.5f) / MaskHeight * MaskResolution), 0, MaskResolution);
 	bool bMaskChanged = false;
 	for (int32 PixelY = MinPixelY; PixelY < MaxPixelY; ++PixelY)
 	{
@@ -208,9 +238,8 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 			const FVector2D Point(
 				-Width * 0.5f + (PixelX + 0.5f) * Width / MaskResolution,
 				-Height * 0.5f + (PixelY + 0.5f) * Height / MaskResolution);
-			const float Distance = FMath::Sqrt(FMath::PointDistToSegmentSquared(
-				FVector(Point.X, Point.Y, 0.0f), FVector(Start.X, Start.Y, 0.0f), FVector(End.X, End.Y, 0.0f)));
-			const float Coverage = 1.0f - FMath::SmoothStep(Radius - Feather, Radius + Feather, Distance);
+			const float Distance = static_cast<float>(DistanceToStroke(Point));
+			const float Coverage = 1.0f - FMath::SmoothStep(StrokeRadius - StrokeFeather, StrokeRadius + StrokeFeather, Distance);
 			if (Coverage <= 0.0f)
 			{
 				continue;

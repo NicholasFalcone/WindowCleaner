@@ -16,8 +16,31 @@
 #include "Editor.h"
 #include "Engine/SceneCapture2D.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FPrepareWindowInteractionCommand, FAutomationTestBase*, Test);
+
+bool FPrepareWindowInteractionCommand::Update()
+{
+	UWorld* World = GEditor ? GEditor->PlayWorld : nullptr;
+	APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	AHorrorCharacter* Character = Controller ? Cast<AHorrorCharacter>(Controller->GetPawn()) : nullptr;
+	if (Test->TestNotNull(TEXT("PIE character"), Character))
+	{
+		Character->GetCharacterMovement()->DisableMovement();
+		Character->SetActorLocation(FVector(100000.0, 100000.0, 100000.0));
+		Controller->SetControlRotation(FRotator::ZeroRotator);
+		const FVector CameraLocation = Character->GetFirstPersonCameraComponent()->GetComponentLocation();
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Test->TestNotNull(TEXT("PIE interaction window"),
+			World->SpawnActor<AWindow>(AWindow::StaticClass(), CameraLocation + FVector(150.0, 0.0, 0.0),
+				FRotator::ZeroRotator, SpawnParameters));
+	}
+	return true;
+}
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FWindowInteractionInputCommand,
 	FAutomationTestBase*, Test, FKey, Key, bool, bPressed);
@@ -76,6 +99,21 @@ bool FCheckWiperSelectedCommand::Update()
 	return true;
 }
 
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckWiperAngleCommand, FAutomationTestBase*, Test, float, Angle);
+
+bool FCheckWiperAngleCommand::Update()
+{
+	UWorld* World = GEditor ? GEditor->PlayWorld : nullptr;
+	APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	AHorrorCharacter* Character = Controller ? Cast<AHorrorCharacter>(Controller->GetPawn()) : nullptr;
+	AWiperTool* Wiper = Character ? Character->GetWiperTool() : nullptr;
+	if (Test->TestNotNull(TEXT("PIE wiper"), Wiper))
+	{
+		Test->TestTrue(TEXT("Mouse wheel changes wiper angle"), FMath::IsNearlyEqual(Wiper->GetWiperRotationAngle(), Angle));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWindowPIEInteractionTest, "WindowCleaner.Gameplay.PIEInteraction",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -84,6 +122,8 @@ bool FWindowPIEInteractionTest::RunTest(const FString& Parameters)
 	FAutomationEditorCommonUtils::LoadMap(TEXT("/Game/Variant_Horror/Lvl_Horror"));
 	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FPrepareWindowInteractionCommand(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.3f));
 	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::E, true));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.1f));
 	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::E, false));
@@ -103,6 +143,14 @@ bool FWindowPIEInteractionTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::E, false));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.3f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckWindowInteractionCommand(this, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::MouseScrollUp, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.1f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::MouseScrollUp, false));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckWiperAngleCommand(this, 5.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::MouseScrollDown, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.1f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWindowInteractionInputCommand(this, EKeys::MouseScrollDown, false));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckWiperAngleCommand(this, 0.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 	return true;
 }
@@ -303,6 +351,16 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Wiper is visible on the window"), !Wiper->IsHidden());
 			TestTrue(TEXT("Wiper is oriented relative to the window camera"),
 				Wiper->GetActorQuat().Equals(Window->CleaningCamera->GetComponentQuat() * Wiper->WindowRotation.Quaternion(), 0.001));
+			Character->OnWiperRotateUp();
+			Character->UpdateWindowToolAtRay(Hit + TowardCamera * 100.0, Direction);
+			const FQuat Rotated = Window->CleaningCamera->GetComponentQuat()
+				* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(5.0f))
+				* Wiper->WindowRotation.Quaternion();
+			TestTrue(TEXT("Wiper rotates with the scroll input"), Wiper->GetActorQuat().Equals(Rotated, 0.001));
+			TestTrue(TEXT("Rotated wiper stays anchored at the cursor"),
+				ContactPoint(Wiper).Equals(Hit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
+			Character->OnWiperRotateDown();
+			TestTrue(TEXT("Reverse scroll restores the angle"), FMath::IsNearlyZero(Wiper->GetWiperRotationAngle()));
 			const FVector NextHit = Surface.TransformPosition(FVector(0.0, -25.0, 10.0));
 			Character->UpdateWindowToolAtRay(NextHit + TowardCamera * 100.0, Direction);
 			TestTrue(TEXT("Wiper follows movement to another point"),
@@ -396,10 +454,25 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Wiper clears the stroke center"),
 			static_cast<int32>(Window->SurfaceMaskPixels[256 * 512 + 256].G), 0);
 
-		for (int32 Row = 0; Row < 16; ++Row)
+		auto MaskSoapAt = [Window](double X, double Y)
 		{
-			const double Height = -49.0 + Row * 98.0 / 15.0;
-			Window->ApplyBrush(FVector2D(-49.0, Height), FVector2D(49.0, Height), false);
+			const int32 Column = FMath::FloorToInt((X + 50.0) / 100.0 * 512);
+			const int32 Row = FMath::FloorToInt((Y + 50.0) / 100.0 * 512);
+			return Window->SurfaceMaskPixels[Row * 512 + Column].G;
+		};
+		TestTrue(TEXT("Stationary blade clears along its length"), MaskSoapAt(8.0, 0.0) < 10);
+		TestTrue(TEXT("Stationary blade does not clear a circle"), MaskSoapAt(0.0, 5.0) > 240);
+		Window->ApplyBrush(FVector2D(-25.0, -25.0), FVector2D(-5.0, -25.0), false, 1.0f, 45.0f);
+		TestTrue(TEXT("Angled blade sweeps its parallelogram"), MaskSoapAt(-15.0, -19.0) < 10);
+		TestTrue(TEXT("Area outside the angled sweep remains soaped"), MaskSoapAt(-25.0, -19.0) > 240);
+		Window->ApplyBrush(FVector2D(25.0, -25.0), FVector2D(25.0, -25.0), false, 1.0f, 90.0f);
+		TestTrue(TEXT("Rotated blade clears vertically"), MaskSoapAt(25.0, -17.0) < 10);
+		TestTrue(TEXT("Rotated blade does not clear horizontally"), MaskSoapAt(30.0, -25.0) > 240);
+
+		for (int32 Column = 0; Column < 16; ++Column)
+		{
+			const double X = -49.0 + Column * 98.0 / 15.0;
+			Window->ApplyBrush(FVector2D(X, -50.0), FVector2D(X, 50.0), false);
 		}
 		TestTrue(TEXT("Complete only after all cells are wiped"), Window->GetCleaningPhase() == EWindowCleaningPhase::Complete);
 		TestEqual(TEXT("Completed progress"), Window->GetCleaningProgress(), 1.0f);
