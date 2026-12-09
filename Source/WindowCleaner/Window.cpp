@@ -109,8 +109,12 @@ float AWindow::GetCleaningProgress() const
 	return Cells.IsEmpty() ? 0.0f : static_cast<float>(CleaningPhase == EWindowCleaningPhase::Soaping ? SoapedCount : CleanCount) / Cells.Num();
 }
 
-bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Direction, FVector2D& OutPosition) const
+bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Direction, FVector2D& OutPosition, bool* OutIsWithinSurface) const
 {
+	if (OutIsWithinSurface)
+	{
+		*OutIsWithinSurface = false;
+	}
 	const FTransform SurfaceTransform = CleaningSurface->GetComponentTransform();
 	const FVector LocalOrigin = SurfaceTransform.InverseTransformPosition(Origin);
 	const FVector LocalDirection = SurfaceTransform.InverseTransformVector(Direction);
@@ -124,7 +128,12 @@ bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Directio
 		return false;
 	}
 	const FVector Hit = LocalOrigin + LocalDirection * Distance;
-	if (FMath::Abs(Hit.Y) > SurfaceWidth * 0.5 || FMath::Abs(Hit.Z) > SurfaceHeight * 0.5)
+	const bool bIsWithinSurface = FMath::Abs(Hit.Y) <= SurfaceWidth * 0.5 && FMath::Abs(Hit.Z) <= SurfaceHeight * 0.5;
+	if (OutIsWithinSurface)
+	{
+		*OutIsWithinSurface = bIsWithinSurface;
+	}
+	else if (!bIsWithinSurface)
 	{
 		return false;
 	}

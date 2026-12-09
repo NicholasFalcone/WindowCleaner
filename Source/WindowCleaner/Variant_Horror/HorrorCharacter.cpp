@@ -312,7 +312,6 @@ void AHorrorCharacter::UpdateWindowBrush()
 	if (!PC->DeprojectMousePositionToWorld(Origin, Direction))
 	{
 		bHasPreviousBrushPoint = false;
-		SelectedTool->SetActorHiddenInGame(true);
 		return;
 	}
 	UpdateWindowToolAtRay(Origin, Direction);
@@ -326,10 +325,10 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 		return;
 	}
 	FVector2D Point;
-	if (!ActiveWindow->ProjectRayToSurface(Origin, Direction, Point))
+	bool bIsWithinSurface = false;
+	if (!ActiveWindow->ProjectRayToSurface(Origin, Direction, Point, &bIsWithinSurface))
 	{
 		bHasPreviousBrushPoint = false;
-		SelectedTool->SetActorHiddenInGame(true);
 		return;
 	}
 
@@ -347,6 +346,12 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 		ToolRotation);
 	SelectedTool->SetActorHiddenInGame(false);
 
+	if (!bIsWithinSurface)
+	{
+		bHasPreviousBrushPoint = false;
+		return;
+	}
+
 	const bool bSpray = SelectedTool == SprayTool;
 	if (bToolHeld && (bSpray || bBladeWiper || (IsValid(WiperSimpleTool) && SelectedTool == WiperSimpleTool)))
 	{
@@ -363,7 +368,6 @@ void AHorrorCharacter::BeginWindowToolPositioning()
 		WindowPositionedTool = SelectedTool;
 		PreviousToolRelativeTransform = SelectedTool->GetRootComponent()->GetRelativeTransform();
 		bPreviousToolHidden = SelectedTool->IsHidden();
-		SelectedTool->SetActorHiddenInGame(true);
 	}
 }
 

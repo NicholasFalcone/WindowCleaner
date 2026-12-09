@@ -312,6 +312,7 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 			const FTransform SprayOriginalWorld = Spray->GetActorTransform();
 			Character->ActiveWindow = Window;
 			Character->BeginWindowToolPositioning();
+			TestFalse(TEXT("Tool remains visible before the first projected position"), Spray->IsHidden());
 			Character->UpdateWindowToolAtRay(Hit + TowardCamera * 100.0, Direction);
 
 			auto ContactPoint = [](const AATool* Tool)
@@ -334,9 +335,28 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Selected spray covers more than the base radius"),
 					Window->GetCleaningProgress() > ReferenceWindow->GetCleaningProgress() * 2.5f);
 			}
-			Character->UpdateWindowToolAtRay(Surface.TransformPosition(FVector(-100.0, 80.0, 0.0)), Direction);
-			TestTrue(TEXT("Tool is hidden outside the window"), Spray->IsHidden());
+			const float ProgressBeforeLeaving = Window->GetCleaningProgress();
+			const FVector OutsideHit = Surface.TransformPosition(FVector(0.0, 80.0, 0.0));
+			Character->UpdateWindowToolAtRay(OutsideHit + TowardCamera * 100.0, Direction);
+			TestFalse(TEXT("Tool remains visible outside the window"), Spray->IsHidden());
+			TestTrue(TEXT("Tool follows the cursor outside the window"),
+				ContactPoint(Spray).Equals(OutsideHit + TowardCamera * Spray->WindowSurfaceDistance, 0.01));
+			TestEqual(TEXT("Using tool outside does not affect the window"), Window->GetCleaningProgress(), ProgressBeforeLeaving);
 			TestFalse(TEXT("Leaving the window ends the brush stroke"), Character->bHasPreviousBrushPoint);
+			const FVector ReentryHit = Surface.TransformPosition(FVector(0.0, -20.0, -15.0));
+			Character->UpdateWindowToolAtRay(ReentryHit + TowardCamera * 100.0, Direction);
+			AWindow* StrokeReference = World->SpawnActor<AWindow>();
+			if (TestNotNull(TEXT("Reference window for disconnected strokes"), StrokeReference))
+			{
+				StrokeReference->DispatchBeginPlay();
+				StrokeReference->ApplyBrush(Point, Point, true, Spray->BrushRadiusMultiplier);
+				StrokeReference->ApplyBrush(FVector2D(-20.0, -15.0), FVector2D(-20.0, -15.0), true, Spray->BrushRadiusMultiplier);
+				TestEqual(TEXT("Returning does not connect strokes across the window"),
+					Window->GetCleaningProgress(), StrokeReference->GetCleaningProgress());
+			}
+			Character->UpdateWindowToolAtRay(ReentryHit + TowardCamera * 100.0, TowardCamera);
+			TestFalse(TEXT("An invalid ray does not hide the tool"), Spray->IsHidden());
+			TestFalse(TEXT("An invalid ray ends the brush stroke"), Character->bHasPreviousBrushPoint);
 			Character->ReleaseSelectedTool();
 
 			Character->SelectWiperTool();
@@ -365,6 +385,9 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 			Character->UpdateWindowToolAtRay(NextHit + TowardCamera * 100.0, Direction);
 			TestTrue(TEXT("Wiper follows movement to another point"),
 				ContactPoint(Wiper).Equals(NextHit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
+			Character->UpdateWindowToolAtRay(OutsideHit + TowardCamera * 100.0, Direction);
+			TestTrue(TEXT("Wiper remains visible and follows the cursor outside"),
+				!Wiper->IsHidden() && ContactPoint(Wiper).Equals(OutsideHit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
 			Character->ExitWindowCleaning();
 			TestTrue(TEXT("Exiting restores the equipped tool transform"),
 				Wiper->GetRootComponent()->GetRelativeTransform().Equals(WiperOriginal, 0.01));
