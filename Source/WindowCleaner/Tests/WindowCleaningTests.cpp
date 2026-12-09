@@ -476,9 +476,46 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 			const double X = -49.0 + Column * 98.0 / 15.0;
 			Window->ApplyBrush(FVector2D(X, -50.0), FVector2D(X, 50.0), false);
 		}
-		TestTrue(TEXT("Complete only after all cells are wiped"), Window->GetCleaningPhase() == EWindowCleaningPhase::Complete);
+		TestTrue(TEXT("Wiping reaches completion"), Window->GetCleaningPhase() == EWindowCleaningPhase::Complete);
 		TestEqual(TEXT("Completed progress"), Window->GetCleaningProgress(), 1.0f);
 		Window->EndCleaning(Character);
+	}
+
+	AWindow* ThresholdWindow = World->SpawnActor<AWindow>();
+	if (TestNotNull(TEXT("Window for phase thresholds"), ThresholdWindow))
+	{
+		ThresholdWindow->DispatchBeginPlay();
+		const int32 CellCount = ThresholdWindow->Cells.Num();
+		const int32 RemainingCells = CellCount - FMath::CeilToInt(CellCount * ThresholdWindow->CompletionThreshold) + 1;
+		ThresholdWindow->Cells.Init(AWindow::ECellState::Soaped, CellCount);
+		for (int32 Index = 0; Index < RemainingCells; ++Index)
+		{
+			ThresholdWindow->Cells[Index] = AWindow::ECellState::Dirty;
+		}
+		ThresholdWindow->SoapedCount = CellCount - RemainingCells;
+		TestTrue(TEXT("Soaping begins below threshold"), ThresholdWindow->GetCleaningProgress() < ThresholdWindow->CompletionThreshold);
+		ThresholdWindow->ApplyBrush(FVector2D(-49.0, -49.0), FVector2D(-49.0, -49.0), true);
+		TestTrue(TEXT("Soaping threshold starts wiping"), ThresholdWindow->GetCleaningPhase() == EWindowCleaningPhase::Wiping);
+		TestTrue(TEXT("Soaping transition normalizes every cell"), !ThresholdWindow->Cells.ContainsByPredicate(
+			[](AWindow::ECellState Cell) { return Cell != AWindow::ECellState::Soaped; }));
+		TestTrue(TEXT("Soaping transition removes all dirt and fills soap mask"), !ThresholdWindow->SurfaceMaskPixels.ContainsByPredicate(
+			[](const FColor& Pixel) { return Pixel.R != 0 || Pixel.G != 255; }));
+		TestEqual(TEXT("Wiping begins at zero progress after threshold"), ThresholdWindow->GetCleaningProgress(), 0.0f);
+
+		ThresholdWindow->Cells.Init(AWindow::ECellState::Clean, CellCount);
+		for (int32 Index = CellCount - RemainingCells; Index < CellCount; ++Index)
+		{
+			ThresholdWindow->Cells[Index] = AWindow::ECellState::Soaped;
+		}
+		ThresholdWindow->CleanCount = CellCount - RemainingCells;
+		TestTrue(TEXT("Wiping begins below threshold"), ThresholdWindow->GetCleaningProgress() < ThresholdWindow->CompletionThreshold);
+		ThresholdWindow->ApplyBrush(FVector2D(49.0, 49.0), FVector2D(49.0, 49.0), false);
+		TestTrue(TEXT("Wiping threshold completes window"), ThresholdWindow->GetCleaningPhase() == EWindowCleaningPhase::Complete);
+		TestTrue(TEXT("Wiping transition normalizes every cell"), !ThresholdWindow->Cells.ContainsByPredicate(
+			[](AWindow::ECellState Cell) { return Cell != AWindow::ECellState::Clean; }));
+		TestTrue(TEXT("Completed window has no dirt or soap anywhere"), !ThresholdWindow->SurfaceMaskPixels.ContainsByPredicate(
+			[](const FColor& Pixel) { return Pixel.R != 0 || Pixel.G != 0; }));
+		TestEqual(TEXT("Completed threshold progress"), ThresholdWindow->GetCleaningProgress(), 1.0f);
 	}
 
 	GEngine->DestroyWorldContext(World);

@@ -260,18 +260,25 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 			bMaskChanged |= Pixel.R != PreviousDirt || Pixel.G != PreviousSoap;
 		}
 	}
-	if (bMaskChanged)
+	if (bChanged && bSpray && static_cast<float>(SoapedCount) / Cells.Num() >= CompletionThreshold)
+	{
+		Cells.Init(ECellState::Soaped, Cells.Num());
+		SoapedCount = Cells.Num();
+		SurfaceMaskPixels.Init(FColor(0, 255, 0, 255), SurfaceMaskPixels.Num());
+		CleaningPhase = EWindowCleaningPhase::Wiping;
+		UploadMaskRegion(FIntRect(0, 0, MaskResolution, MaskResolution));
+	}
+	else if (bChanged && !bSpray && static_cast<float>(CleanCount) / Cells.Num() >= CompletionThreshold)
+	{
+		Cells.Init(ECellState::Clean, Cells.Num());
+		CleanCount = Cells.Num();
+		SurfaceMaskPixels.Init(FColor(0, 0, 0, 255), SurfaceMaskPixels.Num());
+		CleaningPhase = EWindowCleaningPhase::Complete;
+		UploadMaskRegion(FIntRect(0, 0, MaskResolution, MaskResolution));
+	}
+	else if (bMaskChanged)
 	{
 		UploadMaskRegion(FIntRect(MinPixelX, MinPixelY, MaxPixelX, MaxPixelY));
-	}
-
-	if (SoapedCount == Cells.Num() && CleaningPhase == EWindowCleaningPhase::Soaping)
-	{
-		CleaningPhase = EWindowCleaningPhase::Wiping;
-	}
-	else if (CleanCount == Cells.Num())
-	{
-		CleaningPhase = EWindowCleaningPhase::Complete;
 	}
 	if (bChanged)
 	{

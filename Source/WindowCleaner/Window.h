@@ -119,4 +119,8 @@ public:
 	/** Scale factor for tiling pattern textures (1.0 = 1 tile, 4.0 = 4 tiles across surface) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Surface", meta = (ClampMin = "1.0", ClampMax = "16.0"))
 	float PatternTileScale = 4.0f;
+
+	/** Fraction of cells required to complete each cleaning phase. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Window|Cleaning", meta = (ClampMin = "0.9", ClampMax = "1.0"))
+	float CompletionThreshold = 0.98f;
 };
