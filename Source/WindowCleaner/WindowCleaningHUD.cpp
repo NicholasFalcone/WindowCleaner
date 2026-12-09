@@ -60,7 +60,7 @@ TSharedRef<SWidget> UWindowCleaningHUD::RebuildWidget()
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
-				.Text(NSLOCTEXT("WindowCleaning", "Controls", "1: Spruzzino   2: Wiper   Rotella: ruota   Trascina: usa   E: esci"))
+				.Text(NSLOCTEXT("WindowCleaning", "Controls", "1: Spruzzino   2: Wiper   3: Wiper semplice   Rotella: ruota   Trascina: usa   E: esci"))
 			]
 		];
 }

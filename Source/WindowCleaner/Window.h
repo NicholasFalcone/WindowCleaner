@@ -68,7 +68,7 @@ public:
 	float GetCleaningProgress() const;
 
 	bool ProjectRayToSurface(const FVector& Origin, const FVector& Direction, FVector2D& OutPosition) const;
-	void ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier = 1.0f, float WiperRotationAngle = 0.0f);
+	void ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier = 1.0f, float WiperRotationAngle = 0.0f, bool bLineBlade = true);
 	bool BeginCleaning(AHorrorCharacter* Character);
 	void EndCleaning(AHorrorCharacter* Character);
 

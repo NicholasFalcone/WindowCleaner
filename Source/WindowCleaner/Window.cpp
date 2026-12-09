@@ -132,7 +132,7 @@ bool AWindow::ProjectRayToSurface(const FVector& Origin, const FVector& Directio
 	return true;
 }
 
-void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier, float WiperRotationAngle)
+void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpray, float RadiusMultiplier, float WiperRotationAngle, bool bLineBlade)
 {
 	if (Cells.IsEmpty() || CleaningPhase == EWindowCleaningPhase::Complete
 		|| (bSpray != (CleaningPhase == EWindowCleaningPhase::Soaping)))
@@ -147,7 +147,8 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 	const float CellHeight = Height / CoverageGridSize;
 	const float Feather = FMath::Max(0.5f, FMath::Min(Width, Height) / MaskResolution * 1.25f);
 	const float HalfThickness = FMath::Max(CellWidth, CellHeight) * 0.75f;
-	const float StrokeFeather = bSpray ? Feather : FMath::Min(Feather, HalfThickness * 0.5f);
+	const bool bRound = bSpray || !bLineBlade;
+	const float StrokeFeather = bRound ? Feather : FMath::Min(Feather, HalfThickness * 0.5f);
 	const double Angle = FMath::DegreesToRadians(static_cast<double>(WiperRotationAngle));
 	const FVector2D Blade(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius);
 	const FVector2D Corners[] = { Start - Blade, Start + Blade, End + Blade, End - Blade };
@@ -156,7 +157,7 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 	const double Determinant = FVector2D::CrossProduct(Movement, BladeSpan);
 	auto DistanceToStroke = [&](const FVector2D& Point) -> double
 	{
-		if (bSpray)
+		if (bRound)
 		{
 			return FMath::Sqrt(FMath::PointDistToSegmentSquared(
 				FVector(Point.X, Point.Y, 0.0), FVector(Start.X, Start.Y, 0.0), FVector(End.X, End.Y, 0.0)));
@@ -182,8 +183,8 @@ void AWindow::ApplyBrush(const FVector2D& Start, const FVector2D& End, bool bSpr
 		}
 		return FMath::Sqrt(DistanceSquared);
 	};
-	const float StrokeRadius = bSpray ? Radius : HalfThickness;
-	const FVector2D Extent = bSpray ? FVector2D(Radius, Radius)
+	const float StrokeRadius = bRound ? Radius : HalfThickness;
+	const FVector2D Extent = bRound ? FVector2D(Radius, Radius)
 		: FVector2D(FMath::Abs(Blade.X) + HalfThickness + StrokeFeather, FMath::Abs(Blade.Y) + HalfThickness + StrokeFeather);
 	const double MinX = FMath::Min(Start.X, End.X) - Extent.X;
 	const double MaxX = FMath::Max(Start.X, End.X) + Extent.X;

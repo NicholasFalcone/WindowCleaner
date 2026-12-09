@@ -468,6 +468,8 @@ bool FWindowCleaningTest::RunTest(const FString& Parameters)
 		Window->ApplyBrush(FVector2D(25.0, -25.0), FVector2D(25.0, -25.0), false, 1.0f, 90.0f);
 		TestTrue(TEXT("Rotated blade clears vertically"), MaskSoapAt(25.0, -17.0) < 10);
 		TestTrue(TEXT("Rotated blade does not clear horizontally"), MaskSoapAt(30.0, -25.0) > 240);
+		Window->ApplyBrush(FVector2D(0.0, 30.0), FVector2D(0.0, 30.0), false, 1.0f, 0.0f, false);
+		TestTrue(TEXT("Simple wiper clears a round area"), MaskSoapAt(0.0, 35.0) < 10 && MaskSoapAt(5.0, 30.0) < 10);
 
 		for (int32 Column = 0; Column < 16; ++Column)
 		{

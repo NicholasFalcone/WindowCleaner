@@ -14,6 +14,7 @@ class UEnhancedInputLocalPlayerSubsystem;
 class AATool;
 class ASprayTool;
 class AWiperTool;
+class AWiperSimpleTool;
 class AWindow;
 class APlayerController;
 class UWindowCleaningHUD;
@@ -51,11 +52,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Tools")
 	TSubclassOf<AWiperTool> WiperToolClass;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Tools")
+	TSubclassOf<AWiperSimpleTool> WiperSimpleToolClass;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Tools|Input")
 	FKey SelectSprayKey = EKeys::One;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tools|Input")
 	FKey SelectWiperKey = EKeys::Two;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tools|Input")
+	FKey SelectWiperSimpleKey = EKeys::Three;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Tools|Input")
 	FKey UseToolKey = EKeys::LeftMouseButton;
@@ -67,6 +74,9 @@ protected:
 	TObjectPtr<AWiperTool> WiperTool;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Tools")
+	TObjectPtr<AWiperSimpleTool> WiperSimpleTool;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Tools")
 	TObjectPtr<AATool> SelectedTool;
 
 	UPROPERTY()
@@ -74,6 +84,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UInputAction> SelectWiperAction;
+
+	UPROPERTY()
+	TObjectPtr<UInputAction> SelectWiperSimpleAction;
 
 	UPROPERTY()
 	TObjectPtr<UInputAction> UseToolAction;
@@ -159,6 +172,9 @@ public:
 	void SelectWiperTool();
 
 	UFUNCTION(BlueprintCallable, Category = "Tools")
+	void SelectWiperSimpleTool();
+
+	UFUNCTION(BlueprintCallable, Category = "Tools")
 	void UseSelectedTool();
 
 	UFUNCTION(BlueprintCallable, Category = "Window")
@@ -173,6 +189,7 @@ public:
 	AATool* GetSelectedTool() const { return SelectedTool; }
 	ASprayTool* GetSprayTool() const { return SprayTool; }
 	AWiperTool* GetWiperTool() const { return WiperTool; }
+	AWiperSimpleTool* GetWiperSimpleTool() const { return WiperSimpleTool; }
 
 protected:
 

@@ -16,6 +16,7 @@
 #include "Blueprint/UserWidget.h"
 #include "SprayTool.h"
 #include "WiperTool.h"
+#include "WiperSimpleTool.h"
 #include "Window.h"
 #include "WindowCleaningHUD.h"
 #include "WindowCleaner.h"
@@ -24,8 +25,10 @@ AHorrorCharacter::AHorrorCharacter()
 {
 	SprayToolClass = ASprayTool::StaticClass();
 	WiperToolClass = AWiperTool::StaticClass();
+	WiperSimpleToolClass = AWiperSimpleTool::StaticClass();
 	SelectSprayAction = CreateDefaultSubobject<UInputAction>(TEXT("SelectSprayAction"));
 	SelectWiperAction = CreateDefaultSubobject<UInputAction>(TEXT("SelectWiperAction"));
+	SelectWiperSimpleAction = CreateDefaultSubobject<UInputAction>(TEXT("SelectWiperSimpleAction"));
 	UseToolAction = CreateDefaultSubobject<UInputAction>(TEXT("UseToolAction"));
 	InteractAction = CreateDefaultSubobject<UInputAction>(TEXT("InteractAction"));
 
@@ -56,9 +59,13 @@ void AHorrorCharacter::BeginPlay()
 	{
 		WiperTool = GetWorld()->SpawnActor<AWiperTool>(WiperToolClass, GetActorTransform(), SpawnParameters);
 	}
-	if (!SprayTool || !WiperTool)
+	if (WiperSimpleToolClass)
 	{
-		UE_LOG(LogWindowCleaner, Error, TEXT("%s could not create both player tools; check their classes"), *GetName());
+		WiperSimpleTool = GetWorld()->SpawnActor<AWiperSimpleTool>(WiperSimpleToolClass, GetActorTransform(), SpawnParameters);
+	}
+	if (!SprayTool || !WiperTool || !WiperSimpleTool)
+	{
+		UE_LOG(LogWindowCleaner, Error, TEXT("%s could not create all player tools; check their classes"), *GetName());
 	}
 	if (SprayTool)
 	{
@@ -69,6 +76,25 @@ void AHorrorCharacter::BeginPlay()
 	{
 		WiperTool->bIsInteractable = false;
 		WiperTool->OnUnequipped();
+	}
+	if (WiperSimpleTool)
+	{
+		// Without a dedicated blueprint, reuse the wiper's look
+		if (WiperTool && WiperSimpleTool->MeshComp && WiperTool->MeshComp && !WiperSimpleTool->MeshComp->GetStaticMesh())
+		{
+			WiperSimpleTool->MeshComp->SetStaticMesh(WiperTool->MeshComp->GetStaticMesh());
+			WiperSimpleTool->MeshComp->SetRelativeScale3D(WiperTool->MeshComp->GetRelativeScale3D());
+			for (int32 Index = 0; Index < WiperTool->MeshComp->GetNumMaterials(); ++Index)
+			{
+				WiperSimpleTool->MeshComp->SetMaterial(Index, WiperTool->MeshComp->GetMaterial(Index));
+			}
+			WiperSimpleTool->WindowContactPoint = WiperTool->WindowContactPoint;
+			WiperSimpleTool->WindowRotation = WiperTool->WindowRotation;
+			WiperSimpleTool->WindowSurfaceDistance = WiperTool->WindowSurfaceDistance;
+			WiperSimpleTool->WindowSurfaceOffset = WiperTool->WindowSurfaceOffset;
+		}
+		WiperSimpleTool->bIsInteractable = false;
+		WiperSimpleTool->OnUnequipped();
 	}
 	SelectSprayTool();
 
@@ -94,6 +120,10 @@ void AHorrorCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
 	{
 		WiperTool->Destroy();
 	}
+	if (IsValid(WiperSimpleTool))
+	{
+		WiperSimpleTool->Destroy();
+	}
 
 	Super::EndPlay(EndPlayReason);
 
@@ -114,6 +144,7 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &AHorrorCharacter::DoEndSprint);
 			EnhancedInputComponent->BindAction(SelectSprayAction, ETriggerEvent::Started, this, &AHorrorCharacter::SelectSprayTool);
 			EnhancedInputComponent->BindAction(SelectWiperAction, ETriggerEvent::Started, this, &AHorrorCharacter::SelectWiperTool);
+			EnhancedInputComponent->BindAction(SelectWiperSimpleAction, ETriggerEvent::Started, this, &AHorrorCharacter::SelectWiperSimpleTool);
 			EnhancedInputComponent->BindAction(UseToolAction, ETriggerEvent::Started, this, &AHorrorCharacter::UseSelectedTool);
 			EnhancedInputComponent->BindAction(UseToolAction, ETriggerEvent::Completed, this, &AHorrorCharacter::ReleaseSelectedTool);
 			EnhancedInputComponent->BindAction(UseToolAction, ETriggerEvent::Canceled, this, &AHorrorCharacter::ReleaseSelectedTool);
@@ -158,6 +189,7 @@ void AHorrorCharacter::CreateToolMappingContext()
 		ToolMappingContext = NewObject<UInputMappingContext>(this);
 		ToolMappingContext->MapKey(SelectSprayAction, SelectSprayKey);
 		ToolMappingContext->MapKey(SelectWiperAction, SelectWiperKey);
+		ToolMappingContext->MapKey(SelectWiperSimpleAction, SelectWiperSimpleKey);
 		ToolMappingContext->MapKey(UseToolAction, UseToolKey);
 		ToolMappingContext->MapKey(InteractAction, InteractKey);
 	}
@@ -213,6 +245,11 @@ void AHorrorCharacter::SelectSprayTool()
 void AHorrorCharacter::SelectWiperTool()
 {
 	SelectTool(WiperTool);
+}
+
+void AHorrorCharacter::SelectWiperSimpleTool()
+{
+	SelectTool(WiperSimpleTool);
 }
 
 void AHorrorCharacter::UseSelectedTool()
@@ -299,7 +336,8 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	const FTransform Surface = ActiveWindow->CleaningSurface->GetComponentTransform();
 	const FVector SurfacePoint = Surface.TransformPosition(FVector(0.0, Point.X, Point.Y));
 	const FVector TowardCamera = Surface.TransformVector(FVector(-1.0, 0.0, 0.0)).GetSafeNormal();
-	const float WiperRotation = SelectedTool == WiperTool ? WiperTool->GetWiperRotationAngle() : 0.0f;
+	const bool bBladeWiper = IsValid(WiperTool) && SelectedTool == WiperTool;
+	const float WiperRotation = bBladeWiper ? WiperTool->GetWiperRotationAngle() : 0.0f;
 	const FQuat ToolRotation = ActiveWindow->CleaningCamera->GetComponentQuat()
 		* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(WiperRotation))
 		* SelectedTool->WindowRotation.Quaternion();
@@ -310,9 +348,9 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 	SelectedTool->SetActorHiddenInGame(false);
 
 	const bool bSpray = SelectedTool == SprayTool;
-	if (bToolHeld && (bSpray || SelectedTool == WiperTool))
+	if (bToolHeld && (bSpray || bBladeWiper || (IsValid(WiperSimpleTool) && SelectedTool == WiperSimpleTool)))
 	{
-		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier, WiperRotation);
+		ActiveWindow->ApplyBrush(bHasPreviousBrushPoint ? PreviousBrushPoint : Point, Point, bSpray, SelectedTool->BrushRadiusMultiplier, WiperRotation, bBladeWiper);
 		PreviousBrushPoint = Point;
 		bHasPreviousBrushPoint = true;
 	}
@@ -362,6 +400,10 @@ void AHorrorCharacter::InteractWithWindow()
 	if (IsValid(WiperTool))
 	{
 		Params.AddIgnoredActor(WiperTool);
+	}
+	if (IsValid(WiperSimpleTool))
+	{
+		Params.AddIgnoredActor(WiperSimpleTool);
 	}
 	const FVector Start = Camera->GetComponentLocation();
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Camera->GetForwardVector() * InteractionDistance, ECC_Visibility, Params))
