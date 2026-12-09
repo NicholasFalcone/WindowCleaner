@@ -4,15 +4,23 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "InteractionPromptData.h"
 #include "RopeAnchorPoint.generated.h"
 
 class AWindowCleanerCharacter;
 class USphereComponent;
+class UStaticMeshComponent;
+class UWidgetComponent;
+class UAudioComponent;
+class UInteractionPrompt;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRopeInteractDelegate);
 
 /**
  * Defines a rope path with START and END positions.
  * The rope extends from StartPosition (top) to EndPosition (bottom).
  * The player can traverse from START to END by using W/S input.
+ * Provides interaction feedback through highlight system and UI prompts.
  */
 UCLASS()
 class WINDOWCLEANER_API ARopeAnchorPoint : public AActor
@@ -52,11 +60,46 @@ public:
 	/** Get position on rope at given progress (0.0 = start, 1.0 = end) */
 	FVector GetPositionOnRope(float Progress) const;
 
+	/** Highlight this rope point with outline and UI */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual void OnHighlight();
+
+	/** Remove highlight from this rope point */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual void OnUnhighlight();
+
+	/** Called when player interacts with this rope point */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual void OnInteract();
+
+	/** Called when player ends interaction with this rope point */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual void OnEndInteract();
+
+	UPROPERTY(BlueprintAssignable, Category = "Interaction")
+	FOnRopeInteractDelegate OnRopeInteractDelegate;
+
+	/** Change the interaction prompt text */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	void ChangeInteractionPromptText(const FText& NewText);
+
 protected:
 
-	/** Sphere component for detection */
+	/** Detection sphere component - root component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	class USphereComponent* DetectionSphere;
+
+	/** Mesh component for rope visualization */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> MeshComp;
+
+	/** Audio component for interaction sounds */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UAudioComponent> AudioComp;
+
+	/** Widget component for interaction UI prompt */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UWidgetComponent> InteractionWidgetComp;
 
 	/** Offset from actor location to rope start (top/entry point) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rope Anchor|Rope Path")
@@ -73,6 +116,26 @@ protected:
 	/** Visual indicator for the anchor point */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rope Anchor|Visuals")
 	bool bShowVisualizer = true;
+
+	/** Outline material for highlight effect */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Highlight")
+	TObjectPtr<UMaterialInterface> OutlineOverlayMaterial;
+
+	/** Whether to use outline material for highlighting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Highlight")
+	bool bUseOutlineMaterial = true;
+
+	/** Interaction prompt data */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt Data")
+	FInteractionPromptData InteractionPromptData;
+
+	/** Interaction prompt widget class */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt Data")
+	TSubclassOf<UInteractionPrompt> InteractionPromptClass;
+
+	/** Whether this rope anchor can be interacted with */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+	bool bIsInteractable = true;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 

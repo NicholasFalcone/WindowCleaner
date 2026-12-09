@@ -48,6 +48,9 @@ AWindowCleanerCharacter::AWindowCleanerCharacter()
 
 	// Create rope movement component
 	RopeMovementComponent = CreateDefaultSubobject<URopeMovementComponent>(TEXT("Rope Movement"));
+
+	// Enable ticking for rope highlight updates
+	PrimaryActorTick.bCanEverTick = true;
 }
 
 void AWindowCleanerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -198,4 +201,35 @@ ARopeAnchorPoint* AWindowCleanerCharacter::GetNearbyRopeAnchor() const
 	}
 
 	return NearestAnchor;
+}
+
+void AWindowCleanerCharacter::UpdateRopeAnchorHighlight()
+{
+	ARopeAnchorPoint* NearbyAnchor = GetNearbyRopeAnchor();
+
+	// If the nearest anchor changed, update highlights
+	if (NearbyAnchor != CurrentHighlightedAnchor)
+	{
+		// Unhighlight the previously highlighted anchor
+		if (CurrentHighlightedAnchor)
+		{
+			CurrentHighlightedAnchor->OnUnhighlight();
+		}
+
+		// Highlight the new anchor
+		if (NearbyAnchor)
+		{
+			NearbyAnchor->OnHighlight();
+		}
+
+		CurrentHighlightedAnchor = NearbyAnchor;
+	}
+}
+
+void AWindowCleanerCharacter::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	// Update rope anchor highlighting based on proximity
+	UpdateRopeAnchorHighlight();
 }

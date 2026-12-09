@@ -91,6 +91,12 @@ protected:
 	/** Check for nearby rope anchor points */
 	ARopeAnchorPoint* GetNearbyRopeAnchor() const;
 
+	/** Update rope anchor highlight based on proximity */
+	void UpdateRopeAnchorHighlight();
+
+	/** Tick to update interactions */
+	virtual void Tick(float DeltaTime) override;
+
 protected:
 
 	/** Set up input action bindings */
@@ -118,5 +124,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Rope Movement", meta = (ClampMin = "100.0", ClampMax = "5000.0"))
 	float RopeDetectionRadius = 500.0f;
 
-};
+	/** Currently highlighted rope anchor point */
+	UPROPERTY()
+	ARopeAnchorPoint* CurrentHighlightedAnchor = nullptr;
 
+};
