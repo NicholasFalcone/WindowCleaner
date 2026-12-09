@@ -81,6 +81,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FWindowCleaningTest;
+	friend class FWindowToolPositionTest;
 #endif
 
 	static constexpr int32 CoverageGridSize = 128;

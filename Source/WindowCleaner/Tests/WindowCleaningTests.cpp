@@ -335,23 +335,47 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Selected spray covers more than the base radius"),
 					Window->GetCleaningProgress() > ReferenceWindow->GetCleaningProgress() * 2.5f);
 			}
-			const float ProgressBeforeLeaving = Window->GetCleaningProgress();
+			AWindow* StrokeReference = World->SpawnActor<AWindow>();
+			if (TestNotNull(TEXT("Reference window for continuous strokes"), StrokeReference))
+			{
+				StrokeReference->DispatchBeginPlay();
+				StrokeReference->ApplyBrush(Point, Point, true, Spray->BrushRadiusMultiplier);
+			}
 			const FVector OutsideHit = Surface.TransformPosition(FVector(0.0, 80.0, 0.0));
 			Character->UpdateWindowToolAtRay(OutsideHit + TowardCamera * 100.0, Direction);
 			TestFalse(TEXT("Tool remains visible outside the window"), Spray->IsHidden());
 			TestTrue(TEXT("Tool follows the cursor outside the window"),
 				ContactPoint(Spray).Equals(OutsideHit + TowardCamera * Spray->WindowSurfaceDistance, 0.01));
-			TestEqual(TEXT("Using tool outside does not affect the window"), Window->GetCleaningProgress(), ProgressBeforeLeaving);
-			TestFalse(TEXT("Leaving the window ends the brush stroke"), Character->bHasPreviousBrushPoint);
+			if (StrokeReference)
+			{
+				StrokeReference->ApplyBrush(Point, FVector2D(80.0, 0.0), true, Spray->BrushRadiusMultiplier);
+				TestEqual(TEXT("Fast exit paints continuously to the edge"),
+					Window->GetCleaningProgress(), StrokeReference->GetCleaningProgress());
+			}
+			const int32 EdgePixel = FMath::FloorToInt(((-8.0 + 50.0) / 100.0) * 512) * 512
+				+ FMath::FloorToInt(((49.0 + 50.0) / 100.0) * 512);
+			TestTrue(TEXT("Fast exit soaps the visible edge"),
+				Window->SurfaceMaskPixels[EdgePixel].R == 0 && Window->SurfaceMaskPixels[EdgePixel].G == 255);
+			TestTrue(TEXT("Leaving the window preserves the brush stroke"), Character->bHasPreviousBrushPoint);
+
+			const float ProgressOutside = Window->GetCleaningProgress();
+			const FVector FarOutsideHit = Surface.TransformPosition(FVector(0.0, 120.0, 0.0));
+			Character->UpdateWindowToolAtRay(FarOutsideHit + TowardCamera * 100.0, Direction);
+			TestEqual(TEXT("Movement entirely away from the surface does not soap"), Window->GetCleaningProgress(), ProgressOutside);
+			const FVector OppositeOutsideHit = Surface.TransformPosition(FVector(0.0, -80.0, 0.0));
+			Character->UpdateWindowToolAtRay(OppositeOutsideHit + TowardCamera * 100.0, Direction);
+			if (StrokeReference)
+			{
+				StrokeReference->ApplyBrush(FVector2D(120.0, 0.0), FVector2D(-80.0, 0.0), true, Spray->BrushRadiusMultiplier);
+				TestEqual(TEXT("Fast movement across the window paints between outside samples"),
+					Window->GetCleaningProgress(), StrokeReference->GetCleaningProgress());
+			}
 			const FVector ReentryHit = Surface.TransformPosition(FVector(0.0, -20.0, -15.0));
 			Character->UpdateWindowToolAtRay(ReentryHit + TowardCamera * 100.0, Direction);
-			AWindow* StrokeReference = World->SpawnActor<AWindow>();
-			if (TestNotNull(TEXT("Reference window for disconnected strokes"), StrokeReference))
+			if (StrokeReference)
 			{
-				StrokeReference->DispatchBeginPlay();
-				StrokeReference->ApplyBrush(Point, Point, true, Spray->BrushRadiusMultiplier);
-				StrokeReference->ApplyBrush(FVector2D(-20.0, -15.0), FVector2D(-20.0, -15.0), true, Spray->BrushRadiusMultiplier);
-				TestEqual(TEXT("Returning does not connect strokes across the window"),
+				StrokeReference->ApplyBrush(FVector2D(-80.0, 0.0), FVector2D(-20.0, -15.0), true, Spray->BrushRadiusMultiplier);
+				TestEqual(TEXT("Fast reentry paints continuously from the edge"),
 					Window->GetCleaningProgress(), StrokeReference->GetCleaningProgress());
 			}
 			Character->UpdateWindowToolAtRay(ReentryHit + TowardCamera * 100.0, TowardCamera);
@@ -388,6 +412,19 @@ bool FWindowToolPositionTest::RunTest(const FString& Parameters)
 			Character->UpdateWindowToolAtRay(OutsideHit + TowardCamera * 100.0, Direction);
 			TestTrue(TEXT("Wiper remains visible and follows the cursor outside"),
 				!Wiper->IsHidden() && ContactPoint(Wiper).Equals(OutsideHit + TowardCamera * Wiper->WindowSurfaceDistance, 0.01));
+			Window->ApplyBrush(FVector2D::ZeroVector, FVector2D::ZeroVector, true, 10.0f);
+			TestTrue(TEXT("Window is soaped before fast wiping"), Window->GetCleaningPhase() == EWindowCleaningPhase::Wiping);
+			Character->bToolHeld = true;
+			const FVector AboveHit = Surface.TransformPosition(FVector(0.0, 20.0, -80.0));
+			const FVector BelowHit = Surface.TransformPosition(FVector(0.0, 20.0, 80.0));
+			Character->UpdateWindowToolAtRay(AboveHit + TowardCamera * 100.0, Direction);
+			Character->UpdateWindowToolAtRay(BelowHit + TowardCamera * 100.0, Direction);
+			TestTrue(TEXT("Fast wipe between outside samples reaches the whole surface height"),
+				Window->GetCleaningProgress() > 0.15f);
+			const int32 TopWipedPixel = 1 * 512 + FMath::FloorToInt((20.0 + 50.0) / 100.0 * 512);
+			const int32 BottomWipedPixel = 510 * 512 + FMath::FloorToInt((20.0 + 50.0) / 100.0 * 512);
+			TestTrue(TEXT("Fast wipe clears soap at both edges"),
+				Window->SurfaceMaskPixels[TopWipedPixel].G == 0 && Window->SurfaceMaskPixels[BottomWipedPixel].G == 0);
 			Character->ExitWindowCleaning();
 			TestTrue(TEXT("Exiting restores the equipped tool transform"),
 				Wiper->GetRootComponent()->GetRelativeTransform().Equals(WiperOriginal, 0.01));

@@ -346,12 +346,6 @@ void AHorrorCharacter::UpdateWindowToolAtRay(const FVector& Origin, const FVecto
 		ToolRotation);
 	SelectedTool->SetActorHiddenInGame(false);
 
-	if (!bIsWithinSurface)
-	{
-		bHasPreviousBrushPoint = false;
-		return;
-	}
-
 	const bool bSpray = SelectedTool == SprayTool;
 	if (bToolHeld && (bSpray || bBladeWiper || (IsValid(WiperSimpleTool) && SelectedTool == WiperSimpleTool)))
 	{
